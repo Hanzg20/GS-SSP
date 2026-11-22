@@ -52,17 +52,36 @@ export async function uberToken(db: SupabaseClient): Promise<string | null> {
 }
 
 /** X-Uber-Signature: HMAC-SHA256 of the raw body, lowercase hex. Constant-time compare. */
-export async function signatureOk(raw: string, given: string | null): Promise<boolean> {
-  const key = Deno.env.get("UBER_WEBHOOK_SECRET") || Deno.env.get("UBER_CLIENT_SECRET");
-  if (!key || !given) return false;
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(raw)));
-  const want = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
-  const got = given.trim().toLowerCase();
-  if (got.length !== want.length) return false;
+function same(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
   let diff = 0;
-  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+/**
+ * X-Uber-Signature = HMAC-SHA256(raw body, signing key), hex. The signing key is the one set in
+ * Uber's dashboard (UBER_WEBHOOK_SECRET), else the app's client secret. Tolerates a "sha256="
+ * prefix and base64. `why` says what failed, without any secret or full signature, for the logs.
+ */
+export async function signatureCheck(raw: string, given: string | null): Promise<{ ok: boolean; why: string }> {
+  if (!given) return { ok: false, why: "no X-Uber-Signature header" };
+  const keys = [["UBER_WEBHOOK_SECRET", Deno.env.get("UBER_WEBHOOK_SECRET")], ["UBER_CLIENT_SECRET", Deno.env.get("UBER_CLIENT_SECRET")]]
+    .filter(([, v]) => !!v) as [string, string][];
+  if (!keys.length) return { ok: false, why: "no signing key set" };
+  const g = given.trim().replace(/^sha256=/i, "");
+  for (const [name, key] of keys) {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(raw)));
+    const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+    const b64 = btoa(String.fromCharCode(...mac));
+    if (same(g.toLowerCase(), hex) || same(g, b64)) return { ok: true, why: name };
+  }
+  return { ok: false, why: `no key matched (keys tried: ${keys.map(([n]) => n).join(", ")}; header length ${given.length}, starts "${given.slice(0, 6)}"; body ${raw.length} bytes)` };
+}
+
+export async function signatureOk(raw: string, given: string | null): Promise<boolean> {
+  return (await signatureCheck(raw, given)).ok;
 }
 
 // ---------------------------------------------------------------- Uber's order -> ours

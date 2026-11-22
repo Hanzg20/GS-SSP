@@ -9,15 +9,16 @@
 //  * everything else answers 200 with an empty body, as Uber asks.
 // An event for an Uber store no sys admin linked (Cael) is logged, not taken in.
 
-import { serviceClient, signatureOk, toOurOrder, uberToken, UBER_API } from "../_shared/uber.ts";
+import { serviceClient, signatureCheck, toOurOrder, uberToken, UBER_API } from "../_shared/uber.ts";
 
 const ok = () => new Response(null, { status: 200 });
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
   const raw = await req.text();
-  if (!(await signatureOk(raw, req.headers.get("x-uber-signature")))) {
-    console.warn("[ubereats-webhook] bad or missing signature");
+  const sig = await signatureCheck(raw, req.headers.get("x-uber-signature"));
+  if (!sig.ok) {
+    console.warn(`[ubereats-webhook] refused: ${sig.why}; headers: ${[...req.headers.keys()].join(",")}`);
     return new Response("unauthorized", { status: 401 });
   }
   // deno-lint-ignore no-explicit-any
