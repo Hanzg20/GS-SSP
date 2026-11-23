@@ -241,6 +241,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // 小海狸 comes out with announcements, notices and reminders; never over a payment.
+                    com.goldsky.ssp.feature.apex.BeaverNoticeHost(enabled = paymentStatus is OureaPaymentUiState.Idle && confirmingPayment == null)
                     Row(modifier = Modifier.fillMaxSize()) {
                         OureaSidebar(
                             current = destination,

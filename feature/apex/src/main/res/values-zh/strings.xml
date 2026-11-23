@@ -126,4 +126,8 @@
     <string name="apex_diet_vegetarian">素食</string>
     <string name="apex_diet_halal">清真</string>
     <string name="apex_diet_gluten_free">无麸质</string>
+    <string name="beaver_notice_announcement">公告</string>
+    <string name="beaver_notice_notice">注意</string>
+    <string name="beaver_notice_reminder">提醒</string>
+    <string name="beaver_notice_ok">知道了</string>
 </resources>

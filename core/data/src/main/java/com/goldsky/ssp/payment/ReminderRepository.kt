@@ -203,6 +203,8 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val id = inputData.getString("id") ?: return Result.success()
         val text = inputData.getString("text") ?: return Result.success()
+        // App open: 小海狸 says it on screen too (BeaverNoticeHost); stays until tapped.
+        BeaverNotices.post(BeaverNotices.Notice("reminder:$id", BeaverNotices.Kind.REMINDER, text, stayMillis = 0))
         ReminderRepository.ensureChannel(applicationContext)
         val open = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
         val pending = open?.let {

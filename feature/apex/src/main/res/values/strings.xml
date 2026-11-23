@@ -126,4 +126,8 @@
     <string name="apex_diet_vegetarian">vegetarian</string>
     <string name="apex_diet_halal">halal</string>
     <string name="apex_diet_gluten_free">gluten-free</string>
+    <string name="beaver_notice_announcement">Announcement</string>
+    <string name="beaver_notice_notice">Heads-up</string>
+    <string name="beaver_notice_reminder">Reminder</string>
+    <string name="beaver_notice_ok">Got it</string>
 </resources>

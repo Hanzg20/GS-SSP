@@ -243,6 +243,8 @@ class MainActivity : ComponentActivity() {
                     com.goldsky.ssp.feature.retail.screens.ClockInPrompt(signedIn)
                     // Offline-approved card sales go to the bank once the internet is back.
                     com.goldsky.ssp.feature.retail.screens.OfflineCardUploader(paymentProvider)
+                    // 小海狸 comes out with announcements, notices and reminders; never over a payment.
+                    com.goldsky.ssp.feature.apex.BeaverNoticeHost(enabled = paymentStatus is PaymentUiState.Idle, bottomInset = 80.dp)
                     key(themeVersion) { Surface(modifier = Modifier.fillMaxSize(), color = surfaceBg) {
                         Scaffold(
                             topBar = { StaffBar(signedIn, onLock = { lock() }) },

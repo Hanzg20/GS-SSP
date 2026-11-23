@@ -69,7 +69,7 @@ private fun picture(name: String): Int {
 }
 
 @Composable
-fun BeaverMascot(size: Dp, modifier: Modifier = Modifier, animate: Boolean = true, selected: Boolean = false, pollAlerts: Boolean = false) {
+fun BeaverMascot(size: Dp, modifier: Modifier = Modifier, animate: Boolean = true, selected: Boolean = false, pollAlerts: Boolean = false, showBadge: Boolean = true) {
     val context = LocalContext.current
     val on = animate && remember { ApexMascotPrefs.animated(context) }
     val mood = if (on) ApexMascot.mood else ApexMascot.Mood.IDLE
@@ -128,7 +128,7 @@ fun BeaverMascot(size: Dp, modifier: Modifier = Modifier, animate: Boolean = tru
                 .then(if (legacy) Modifier.clip(CircleShape).background(Color.White) else Modifier)
         )
         // Something worth a look: how many, on his sign's corner.
-        if (alertCount > 0 && mood == ApexMascot.Mood.IDLE) {
+        if (showBadge && alertCount > 0 && mood == ApexMascot.Mood.IDLE) {
             Box(
                 Modifier.align(Alignment.TopEnd).size(size * 0.38f).clip(CircleShape).background(Color(0xFFF97316)),
                 contentAlignment = Alignment.Center
