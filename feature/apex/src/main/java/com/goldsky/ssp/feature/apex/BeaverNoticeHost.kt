@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalConfiguration
@@ -214,16 +216,21 @@ private fun Bubble(
         notice.kind == BeaverNotices.Kind.REMINDER -> stringResource(R.string.beaver_notice_reminder) to Sky
         else -> stringResource(R.string.beaver_notice_notice) to Orange
     }
-    // The bubble's point is toward 小海狸: on his side.
-    val shape = if (tailLeft) RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-                else RoundedCornerShape(18.dp)
+    // A real speech bubble: a curved tail toward 小海狸 (left for Ourea's sidebar, down for
+    // Iris's tab), paper-white with a soft top-to-bottom shade, a light rim and a deep shadow.
+    val tail = 18.dp
+    val shape = SpeechBubbleShape(if (tailLeft) TailSide.LEFT else TailSide.BOTTOM, tail, corner = 20.dp, tailAt = 34.dp)
     Column(
         Modifier
-            .padding(top = if (tailLeft) 16.dp else 0.dp, bottom = if (tailLeft) 0.dp else 6.dp)
+            .padding(top = if (tailLeft) 14.dp else 0.dp, bottom = if (tailLeft) 0.dp else 2.dp)
             .widthIn(max = maxWidth)
-            .shadow(10.dp, shape)
-            .background(Color.White, shape)
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 2.dp)
+            .shadow(18.dp, shape, ambientColor = Color(0x40000000), spotColor = Color(0x66000000))
+            .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFF6F7F9))), shape)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White, Color(0xFFDDE1E7))), shape)
+            .padding(
+                start = 18.dp + if (tailLeft) tail else 0.dp, end = 10.dp,
+                top = 14.dp, bottom = 4.dp + if (tailLeft) 0.dp else tail
+            )
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
@@ -261,5 +268,47 @@ private fun Bubble(
                 TextButton(onClick = onOk) { Text(stringResource(R.string.beaver_notice_ok), color = color, fontWeight = FontWeight.Bold) }
             }
         }
+    }
+}
+
+private enum class TailSide { LEFT, BOTTOM }
+
+/**
+ * A rounded speech bubble with a curved tail. LEFT: the tail sits on the left edge, [tailAt]
+ * from the top, pointing left; BOTTOM: centred on the bottom edge, pointing down. The tail's
+ * length [tail] is outside the body, so content needs that much padding on its side.
+ */
+private class SpeechBubbleShape(
+    private val side: TailSide, private val tail: Dp, private val corner: Dp, private val tailAt: Dp
+) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): androidx.compose.ui.graphics.Outline = with(density) {
+        val t = tail.toPx(); val r = corner.toPx(); val half = t * 0.85f
+        val left = if (side == TailSide.LEFT) t else 0f
+        val bottom = if (side == TailSide.BOTTOM) size.height - t else size.height
+        val body = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(left, 0f, size.width, bottom,
+                androidx.compose.ui.geometry.CornerRadius(r, r)))
+        }
+        val point = androidx.compose.ui.graphics.Path().apply {
+            if (side == TailSide.LEFT) {
+                val cy = tailAt.toPx().coerceIn(r + half, bottom - r - half)
+                moveTo(left + 1f, cy - half)
+                quadraticBezierTo(left - t * 0.2f, cy - half * 0.2f, 0f, cy + half * 0.7f)   // tip, curling down
+                quadraticBezierTo(left - t * 0.1f, cy + half * 0.55f, left + 1f, cy + half)
+                close()
+            } else {
+                val cx = size.width / 2
+                moveTo(cx - half, bottom - 1f)
+                quadraticBezierTo(cx - half * 0.2f, bottom + t * 0.2f, cx + half * 0.15f, size.height)  // tip
+                quadraticBezierTo(cx + half * 0.35f, bottom + t * 0.25f, cx + half, bottom - 1f)
+                close()
+            }
+        }
+        androidx.compose.ui.graphics.Outline.Generic(
+            androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Union, body, point))
     }
 }
