@@ -130,4 +130,7 @@
     <string name="beaver_notice_notice">注意</string>
     <string name="beaver_notice_reminder">提醒</string>
     <string name="beaver_notice_ok">知道了</string>
+    <string name="beaver_notice_go">去处理</string>
+    <string name="beaver_notice_later">稍后</string>
+    <string name="beaver_notice_summary">有 %d 件事要看</string>
 </resources>

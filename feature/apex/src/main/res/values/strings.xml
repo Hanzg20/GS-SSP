@@ -130,4 +130,7 @@
     <string name="beaver_notice_notice">Heads-up</string>
     <string name="beaver_notice_reminder">Reminder</string>
     <string name="beaver_notice_ok">Got it</string>
+    <string name="beaver_notice_go">Open</string>
+    <string name="beaver_notice_later">Later</string>
+    <string name="beaver_notice_summary">%d things to look at</string>
 </resources>

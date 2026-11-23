@@ -53,9 +53,14 @@ import java.util.*
  * the sales list, a tap opens the detail.
  */
 @Composable
-fun JournalScreen(onScanReceipt: () -> Unit) {
+fun JournalScreen(onScanReceipt: () -> Unit, openTab: String? = null, onTabOpened: () -> Unit = {}) {
     // Kept across the receipt camera and back.
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // 小海狸's "去处理" opens the tab the notice is about ("todo", "checklist", "stock").
+    LaunchedEffect(openTab) {
+        when (openTab) { "todo" -> tab = 1; "checklist" -> tab = 3; "stock" -> tab = 4; "expenses" -> tab = 2; "notes" -> tab = 0 }
+        if (openTab != null) onTabOpened()
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TabRow(
             // Row order: Notes, To-dos, Checklists (3, added later), Expenses (2), Stock (4).

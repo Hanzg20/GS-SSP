@@ -243,8 +243,17 @@ class MainActivity : ComponentActivity() {
                     com.goldsky.ssp.feature.retail.screens.ClockInPrompt(signedIn)
                     // Offline-approved card sales go to the bank once the internet is back.
                     com.goldsky.ssp.feature.retail.screens.OfflineCardUploader(paymentProvider)
+                    var journalTab by remember { mutableStateOf<String?>(null) }
                     // 小海狸 comes out with announcements, notices and reminders; never over a payment.
-                    com.goldsky.ssp.feature.apex.BeaverNoticeHost(enabled = paymentStatus is PaymentUiState.Idle, bottomInset = 80.dp)
+                    com.goldsky.ssp.feature.apex.BeaverNoticeHost(
+                        enabled = paymentStatus is PaymentUiState.Idle,
+                        home = com.goldsky.ssp.feature.apex.BeaverHome.TABBAR, homeOffset = 56.dp
+                    ) { place ->
+                        // Iris has no products page: low stock opens the Journal's Stock tab.
+                        journalTab = when { place.startsWith("journal:") -> place.substringAfter(":"); place == "products" -> "stock"; else -> null }
+                        val route = when (place.substringBefore(":")) { "journal", "products" -> "journal"; "transactions" -> "transactions"; else -> "insights" }
+                        navController.navigate(route) { launchSingleTop = true }
+                    }
                     key(themeVersion) { Surface(modifier = Modifier.fillMaxSize(), color = surfaceBg) {
                         Scaffold(
                             topBar = { StaffBar(signedIn, onLock = { lock() }) },
@@ -305,7 +314,8 @@ class MainActivity : ComponentActivity() {
                                     DayReportScreen(onBack = { navController.popBackStack() })
                                 }
                                 composable("journal") {
-                                    com.goldsky.ssp.feature.retail.screens.JournalScreen(onScanReceipt = { navController.navigate("scan_receipt") })
+                                    com.goldsky.ssp.feature.retail.screens.JournalScreen(onScanReceipt = { navController.navigate("scan_receipt") },
+                                        openTab = journalTab, onTabOpened = { journalTab = null })
                                 }
                                 composable("scan_receipt") {
                                     // One photo per receipt, read and confirmed there; saved with the photo.

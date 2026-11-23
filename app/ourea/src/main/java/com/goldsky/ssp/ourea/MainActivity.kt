@@ -241,8 +241,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    var journalTab by remember { mutableStateOf<String?>(null) }
                     // 小海狸 comes out with announcements, notices and reminders; never over a payment.
-                    com.goldsky.ssp.feature.apex.BeaverNoticeHost(enabled = paymentStatus is OureaPaymentUiState.Idle && confirmingPayment == null)
+                    com.goldsky.ssp.feature.apex.BeaverNoticeHost(
+                        enabled = paymentStatus is OureaPaymentUiState.Idle && confirmingPayment == null,
+                        home = com.goldsky.ssp.feature.apex.BeaverHome.SIDEBAR, homeOffset = 64.dp
+                    ) { place ->
+                        journalTab = place.substringAfter("journal:", "").ifEmpty { null }
+                        destination = when (place.substringBefore(":")) {
+                            "products" -> OureaDestination.PRODUCTS
+                            "journal" -> OureaDestination.JOURNAL
+                            "delivery" -> OureaDestination.DELIVERY
+                            "transactions" -> OureaDestination.TRANSACTIONS
+                            else -> OureaDestination.APEX
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxSize()) {
                         OureaSidebar(
                             current = destination,
@@ -325,7 +338,8 @@ class MainActivity : ComponentActivity() {
                                 OureaDestination.DRAWER -> OureaDrawerScreen(signedIn)
                                 // The journal (notes, to-dos, checklists, expenses, stock), managers only as on Iris.
                                 OureaDestination.JOURNAL -> if (signedIn.isManager)
-                                    com.goldsky.ssp.feature.retail.screens.JournalScreen(onScanReceipt = { destination = OureaDestination.SCAN_RECEIPT })
+                                    com.goldsky.ssp.feature.retail.screens.JournalScreen(onScanReceipt = { destination = OureaDestination.SCAN_RECEIPT },
+                                        openTab = journalTab, onTabOpened = { journalTab = null })
                                 OureaDestination.SCAN_RECEIPT -> if (signedIn.isManager)
                                     com.goldsky.ssp.feature.retail.screens.ReceiptScannerScreen(
                                         onDone = { destination = OureaDestination.JOURNAL },
