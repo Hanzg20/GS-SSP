@@ -50,6 +50,8 @@ class AdActivity : BaseAdActivity() {
     private val advanceHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingAdvance: Runnable? = null
     private var isPaused = false
+    private var playlistJob: kotlinx.coroutines.Job? = null
+    private var promptAnimator: ObjectAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,7 +79,9 @@ class AdActivity : BaseAdActivity() {
 
         btnPause.setOnClickListener { togglePauseResume() }
 
-        AdManager.playlistUpdateFlow.onEach { newAds ->
+        // Cancelled in onDestroy: the flow never completes, so a collector on a scope of its own
+        // kept every closed ad screen alive -- 253 froze after 22 days / 406 ad screens (2026-11-22).
+        playlistJob = AdManager.playlistUpdateFlow.onEach { newAds ->
             val wasEmpty = fullPlaylist.isEmpty()
             fullPlaylist = newAds
             // Opened with nothing to play, the placeholder stayed for good: two videos added
@@ -282,7 +286,10 @@ class AdActivity : BaseAdActivity() {
         currentAdId = null
     }
 
+    private val autoResume = Runnable { if (isPaused && !isFinishing) togglePauseResume() }
+
     private fun resetPauseState() {
+        advanceHandler.removeCallbacks(autoResume)
         isPaused = false
         btnPause.setImageResource(R.drawable.ic_pause)
     }
@@ -293,7 +300,11 @@ class AdActivity : BaseAdActivity() {
             if (videoAd.visibility == View.VISIBLE && videoAd.isPlaying) videoAd.pause()
             pendingAdvance?.let { advanceHandler.removeCallbacks(it) }
             btnPause.setImageResource(R.drawable.ic_play)
+            // Never paused for good: 255 sat on one paused ad 19:00 -> 00:37 (2026-11-22), no
+            // rotation and no ad logs. Resume on its own after 60 s.
+            advanceHandler.postDelayed(autoResume, 60_000L)
         } else {
+            advanceHandler.removeCallbacks(autoResume)
             when {
                 videoAd.visibility == View.VISIBLE -> videoAd.start()
                 imgAd.visibility == View.VISIBLE -> scheduleAdvance(10000L)
@@ -309,7 +320,8 @@ class AdActivity : BaseAdActivity() {
     private fun setupPromptAnimation() {
         // 1.0 <-> 0.6, not down to 0.2: the pill is the screen's call to
         // action and nearly vanished over bright video at the low end.
-        ObjectAnimator.ofFloat(tvPrompt, View.ALPHA, 1.0f, 0.6f).apply {
+        // Infinite: it keeps running after the screen closes unless cancelled in onDestroy.
+        promptAnimator = ObjectAnimator.ofFloat(tvPrompt, View.ALPHA, 1.0f, 0.6f).apply {
             duration = 1000
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
@@ -342,6 +354,16 @@ class AdActivity : BaseAdActivity() {
         super.onPause()
         reportAdCompletion()
         if (videoAd.isPlaying) videoAd.pause()
+    }
+
+    override fun onDestroy() {
+        playlistJob?.cancel()
+        playlistJob = null
+        promptAnimator?.cancel()
+        promptAnimator = null
+        advanceHandler.removeCallbacksAndMessages(null)
+        videoAd.stopPlayback()
+        super.onDestroy()
     }
 
     companion object {
