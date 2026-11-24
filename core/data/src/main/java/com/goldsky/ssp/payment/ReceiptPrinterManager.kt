@@ -26,7 +26,9 @@ object ReceiptPrinterManager {
         // Printed as a banner under the header, e.g. "*** REFUND ***".
         val banner: String? = null,
         // Extra lines after the totals (e.g. who approved a refund).
-        val footer: List<String> = emptyList()
+        val footer: List<String> = emptyList(),
+        // A cash sale: what the customer handed over (cash and change lines under the total).
+        val cashReceivedCents: Int? = null
     )
 
     private const val WIDTH = 32
@@ -197,6 +199,10 @@ object ReceiptPrinterManager {
         if (tip > 0) out += "TIP:             $" + "%.2f".format(tip / 100.0)
         out += rule
         out += "TOTAL:           $" + "%.2f".format(data.amountCents / 100.0)
+        data.cashReceivedCents?.let { cash ->
+            out += row("CASH", "$" + "%.2f".format(cash / 100.0))
+            out += row("CHANGE", "$" + "%.2f".format((cash - data.amountCents).coerceAtLeast(0) / 100.0))
+        }
         out += rule
         out += data.footer
         if (data.footer.isNotEmpty()) out += rule

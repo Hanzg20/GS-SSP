@@ -693,7 +693,8 @@ class MainActivity : ComponentActivity() {
                 refNum = ref,
                 deviceSn = sn,
                 lines = lines,
-                banner = extras?.banner
+                banner = extras?.banner,
+                cashReceivedCents = cashReceivedCents
             ), DeviceRepository.getPersistedHardwareVendor())
         }
     }

@@ -513,7 +513,7 @@ class MainActivity : ComponentActivity() {
             recordLoyalty(sale.memberId, ref, sale.redeemPoints)
             ReceiptPrinterManager.printOrder(this@MainActivity, ticket, ReceiptPrinterManager.ReceiptData(
                 subtotalCents = subtotal, taxCents = tax, tipCents = tip, amountCents = total,
-                refNum = ref, deviceSn = sn, lines = sale.lines, banner = extras?.banner
+                refNum = ref, deviceSn = sn, lines = sale.lines, banner = extras?.banner, cashReceivedCents = receivedCents
             ), DeviceRepository.getPersistedHardwareVendor())
         }
     }
