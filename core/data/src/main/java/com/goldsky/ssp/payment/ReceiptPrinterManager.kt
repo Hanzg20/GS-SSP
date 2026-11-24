@@ -142,6 +142,7 @@ object ReceiptPrinterManager {
 
     /** Prints [lines] as they are (reports), then feeds and cuts. */
     fun printLines(context: Context, lines: List<String>, vendor: String): Boolean {
+        networkPrint(lines)?.let { return it }
         val printer = HardwareFactory.getPrinterProvider(context, vendor)
         return try {
             if (!printer.init()) return false
@@ -156,56 +157,72 @@ object ReceiptPrinterManager {
     }
 
     /**
-     * Prints a professional retail receipt with branding and tax breakdown.
+     * The receipt network printer (Settings > Receipt printer, else the drawer's printer):
+     * true/false = sent there or failed; null = none set, use this terminal's own printer.
+     * The socket never runs on the main thread.
+     */
+    private fun networkPrint(lines: List<String>): Boolean? {
+        val host = DeviceRepository.getReceiptPrinterHost() ?: return null
+        val port = DeviceRepository.getReceiptPrinterPort()
+        val send = { NetworkKitchenPrinter.print(host, port, lines.map { NetworkKitchenPrinter.Line(it) }) }
+        val ok = if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            var r = false
+            val t = Thread { r = send() }
+            t.start(); t.join(8000); r
+        } else send()
+        if (!ok) Log.e(TAG, "Receipt printer $host:$port unreachable")
+        return ok
+    }
+
+    /** The customer receipt as text lines (32 columns, as the terminal printers print). */
+    fun receiptLines(data: ReceiptData, now: Date = Date()): List<String> {
+        val rule = "-".repeat(WIDTH)
+        val out = mutableListOf<String>()
+        out += "      ${DeviceRepository.getStoreName()}"
+        out += DeviceRepository.getStoreAddress()
+        out += "TEL: ${DeviceRepository.getStorePhone()}"
+        out += rule
+        out += "Date: ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(now)}"
+        out += "Ref: ${data.refNum.takeLast(12)}"
+        out += "Device: ${data.deviceSn.takeLast(8)}"
+        out += rule
+        data.banner?.let { out += it; out += rule }
+        out += itemLines(data.lines)
+        if (data.lines.isNotEmpty()) out += rule
+        val tax = data.taxCents ?: 0
+        val tip = data.tipCents ?: 0
+        val sub = data.subtotalCents ?: (data.amountCents - tax - tip)
+        out += "SUBTOTAL:        $" + "%.2f".format(sub / 100.0)
+        if (tax > 0) out += "TAX:             $" + "%.2f".format(tax / 100.0)
+        if (tip > 0) out += "TIP:             $" + "%.2f".format(tip / 100.0)
+        out += rule
+        out += "TOTAL:           $" + "%.2f".format(data.amountCents / 100.0)
+        out += rule
+        out += data.footer
+        if (data.footer.isNotEmpty()) out += rule
+        out += "    THANK YOU FOR SHOPPING!"
+        return out
+    }
+
+    /**
+     * Prints a professional retail receipt with branding and tax breakdown -- on the network
+     * receipt printer when one is set, else on this terminal's own printer.
      */
     fun printReceipt(context: Context, data: ReceiptData, vendor: String = "PAX"): Boolean {
+        val lines = receiptLines(data)
+        networkPrint(lines)?.let { ok ->
+            if (ok) Log.i(TAG, "Receipt printed on the network printer for ${data.refNum}")
+            return ok
+        }
         val printer = HardwareFactory.getPrinterProvider(context, vendor)
-        val storeName = DeviceRepository.getStoreName()
-        val storeAddr = DeviceRepository.getStoreAddress()
-        val storePhone = DeviceRepository.getStorePhone()
-        
         return try {
             if (!printer.init()) {
                 Log.e(TAG, "Printer init failed")
                 return false
             }
-            
-            val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-            
-            // Premium Template
-            printer.addText("      $storeName")
-            printer.addText(storeAddr)
-            printer.addText("TEL: $storePhone")
-            printer.addText("--------------------------------")
-            printer.addText("Date: $timestamp")
-            printer.addText("Ref: ${data.refNum.takeLast(12)}")
-            printer.addText("Device: ${data.deviceSn.takeLast(8)}")
-            printer.addText("--------------------------------")
-            data.banner?.let { printer.addText(it); printer.addText("--------------------------------") }
-            itemLines(data.lines).forEach { printer.addText(it) }
-            if (data.lines.isNotEmpty()) printer.addText("--------------------------------")
-
-            val tax = data.taxCents ?: 0
-            val tip = data.tipCents ?: 0
-            val sub = data.subtotalCents ?: (data.amountCents - tax - tip)
-
-            printer.addText("SUBTOTAL:        $${"%.2f".format(sub / 100.0)}")
-            if (tax > 0) {
-                printer.addText("TAX:             $${"%.2f".format(tax / 100.0)}")
-            }
-            if (tip > 0) {
-                printer.addText("TIP:             $${"%.2f".format(tip / 100.0)}")
-            }
-            printer.addText("--------------------------------")
-            printer.addText("TOTAL:           $${"%.2f".format(data.amountCents / 100.0)}")
-            printer.addText("--------------------------------")
-            data.footer.forEach { printer.addText(it) }
-            if (data.footer.isNotEmpty()) printer.addText("--------------------------------")
-            printer.addText("    THANK YOU FOR SHOPPING!")
-            
+            lines.forEach { printer.addText(it) }
             printer.feedPaper(3)
             printer.startPrint()
-            
             Log.i(TAG, "Premium receipt printed for ${data.refNum}")
             true
         } catch (e: Exception) {

@@ -165,6 +165,9 @@
     <string name="retail_business_dine_in">堂食餐厅</string>
     <string name="retail_business_dine_in_desc">桌台、分轮送厨房、账单、桌边付款、分单</string>
     <string name="retail_kitchen_printer">厨房打印机</string>
+    <string name="retail_receipt_printer">小票打印机</string>
+    <string name="retail_receipt_printer_ip">小票打印机 IP（例如 192.168.1.60）</string>
+    <string name="retail_receipt_printer_hint">收银台的网络小票机（ESC/POS，端口 9100），打顾客小票、退款单和日报。不填：用钱箱的打印机，没有就打在本机。</string>
     <string name="retail_kitchen_printer_ip">厨房打印机 IP（例如 192.168.1.50）</string>
     <string name="retail_kitchen_printer_hint">厨房里的网络小票机（ESC/POS，端口 9100）。不填：厨房单打在本机。</string>
     <string name="retail_kitchen_printer_test">打印测试</string>

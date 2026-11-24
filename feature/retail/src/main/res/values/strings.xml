@@ -165,6 +165,9 @@
     <string name="retail_business_dine_in">Dine-in restaurant</string>
     <string name="retail_business_dine_in_desc">Tables, rounds to the kitchen, bill, pay at the table, split bills</string>
     <string name="retail_kitchen_printer">Kitchen printer</string>
+    <string name="retail_receipt_printer">Receipt printer</string>
+    <string name="retail_receipt_printer_ip">Receipt printer IP (e.g. 192.168.1.60)</string>
+    <string name="retail_receipt_printer_hint">Network receipt printer at the counter (ESC/POS, port 9100) for receipts, refunds and the day report. Empty: the cash drawer\'s printer, else this terminal\'s own.</string>
     <string name="retail_kitchen_printer_ip">Kitchen printer IP (e.g. 192.168.1.50)</string>
     <string name="retail_kitchen_printer_hint">Network receipt printer in the kitchen (ESC/POS, port 9100). Empty: kitchen tickets print on this terminal.</string>
     <string name="retail_kitchen_printer_test">Test print</string>

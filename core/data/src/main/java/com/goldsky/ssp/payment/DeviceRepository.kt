@@ -62,6 +62,7 @@ object DeviceRepository {
     private const val KEY_TIPS_ENABLED = "tips_enabled"
     private const val KEY_BUSINESS_TYPE = "business_type"
     private const val KEY_KITCHEN_PRINTER = "kitchen_printer"
+    private const val KEY_RECEIPT_PRINTER = "receipt_printer"
     private const val KEY_DRAWER_PRINTER = "drawer_printer"
     private const val KEY_SCAN_SITE = "scan_site_url"
     private const val KEY_NUVEI_APP_ID = "nuvei_app_id"
@@ -234,6 +235,20 @@ object DeviceRepository {
     fun getDrawerPrinter(): String? = prefs()?.getString(KEY_DRAWER_PRINTER, null)?.trim()?.ifBlank { null }
     fun getDrawerPrinterHost(): String? = getDrawerPrinter()?.substringBefore(':')?.ifBlank { null }
     fun getDrawerPrinterPort(): Int = getDrawerPrinter()?.substringAfter(':', "")?.toIntOrNull() ?: NetworkKitchenPrinter.DEFAULT_PORT
+    /**
+     * "host" or "host:port" of the customer receipt printer on the network (ESC/POS) -- what a
+     * tablet without a printer of its own (Ourea on the Lenovo) prints receipts, refunds and the
+     * day report on. Not set: the drawer's printer if there is one, else this terminal's own.
+     */
+    fun getReceiptPrinter(): String? =
+        prefs()?.getString(KEY_RECEIPT_PRINTER, null)?.trim()?.ifBlank { null } ?: getDrawerPrinter()
+    fun getReceiptPrinterHost(): String? = getReceiptPrinter()?.substringBefore(':')?.ifBlank { null }
+    fun getReceiptPrinterPort(): Int = getReceiptPrinter()?.substringAfter(':', "")?.toIntOrNull() ?: NetworkKitchenPrinter.DEFAULT_PORT
+    fun getReceiptPrinterSetting(): String = prefs()?.getString(KEY_RECEIPT_PRINTER, null)?.trim() ?: ""
+    fun persistReceiptPrinter(value: String) {
+        prefs()?.edit()?.putString(KEY_RECEIPT_PRINTER, value.trim())?.apply()
+    }
+
     fun persistDrawerPrinter(value: String) {
         prefs()?.edit()?.putString(KEY_DRAWER_PRINTER, value.trim())?.apply()
     }

@@ -22,6 +22,55 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Settings > Receipt printer: the counter's network receipt printer (ESC/POS, 9100) -- a tablet
+ * (Ourea) has no printer of its own. Receipts, refunds and the day report go there. Empty:
+ * the cash drawer's printer if one is set, else this terminal's own printer.
+ */
+@Composable
+fun ReceiptPrinterSettings() {
+    var value by remember { mutableStateOf(DeviceRepository.getReceiptPrinterSetting()) }
+    var testResult by remember { mutableStateOf<Boolean?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it.trim(); DeviceRepository.persistReceiptPrinter(value); testResult = null },
+            label = { Text(stringResource(R.string.retail_receipt_printer_ip)) },
+            supportingText = { Text(stringResource(R.string.retail_receipt_printer_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                enabled = DeviceRepository.getReceiptPrinterHost() != null && !testing,
+                onClick = {
+                    testing = true
+                    scope.launch {
+                        testResult = withContext(Dispatchers.IO) {
+                            NetworkKitchenPrinter.print(DeviceRepository.getReceiptPrinterHost()!!, DeviceRepository.getReceiptPrinterPort(), listOf(
+                                NetworkKitchenPrinter.Line(DeviceRepository.getStoreName(), big = true, bold = true, center = true),
+                                NetworkKitchenPrinter.Line("RECEIPT PRINTER TEST", bold = true, center = true),
+                                NetworkKitchenPrinter.Line("小票打印机测试", center = true),
+                                NetworkKitchenPrinter.Line(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()), center = true)
+                            ))
+                        }
+                        testing = false
+                    }
+                }
+            ) { Text(stringResource(R.string.retail_kitchen_printer_test)) }
+            Spacer(Modifier.width(12.dp))
+            when (testResult) {
+                true -> Text(stringResource(R.string.retail_kitchen_printer_ok), color = MaterialTheme.colorScheme.primary)
+                false -> Text(stringResource(R.string.retail_kitchen_printer_fail), color = MaterialTheme.colorScheme.error)
+                null -> {}
+            }
+        }
+    }
+}
+
 /** Settings > Kitchen printer: the kitchen's network printer, with a test print. */
 @Composable
 fun KitchenPrinterSettings() {

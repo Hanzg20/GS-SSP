@@ -105,6 +105,16 @@ fun SettingsScreen(showBusinessType: Boolean = false, manageTables: Boolean = fa
                     }
                 }
 
+                // Where customer receipts go (a tablet has no printer of its own).
+                Text(stringResource(R.string.retail_receipt_printer), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(Modifier.padding(16.dp)) { com.goldsky.ssp.feature.retail.dine.ReceiptPrinterSettings() }
+                }
                 // Restaurants: where kitchen tickets go.
                 if (businessType != DeviceRepository.BusinessType.RETAIL) {
                     Text(stringResource(R.string.retail_kitchen_printer), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
