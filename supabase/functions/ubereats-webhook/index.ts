@@ -16,9 +16,19 @@ const ok = () => new Response(null, { status: 200 });
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
   const raw = await req.text();
-  const sig = await signatureCheck(raw, req.headers.get("x-uber-signature"));
+  const given = req.headers.get("x-uber-signature");
+  const sig = await signatureCheck(raw, given);
+  const headerNames = [...req.headers.keys()].join(",");
+  // Every call, refused ones too, into online.uber_webhook_hits (30 days; our logs last 24 h). Never blocks the answer.
+  try {
+    const { error: eh } = await serviceClient().rpc("online_uber_webhook_hit", {
+      p_sig_ok: sig.ok, p_why: sig.why, p_sig_head: (given ?? "").slice(0, 8), p_header_names: headerNames,
+      p_user_agent: req.headers.get("user-agent"), p_body_bytes: new TextEncoder().encode(raw).length, p_body: raw,
+    });
+    if (eh) console.error("[ubereats-webhook] hit log:", eh.message);
+  } catch (e) { console.error("[ubereats-webhook] hit log:", e); }
   if (!sig.ok) {
-    console.warn(`[ubereats-webhook] refused: ${sig.why}; headers: ${[...req.headers.keys()].join(",")}`);
+    console.warn(`[ubereats-webhook] refused: ${sig.why}; headers: ${headerNames}`);
     return new Response("unauthorized", { status: 401 });
   }
   // deno-lint-ignore no-explicit-any
