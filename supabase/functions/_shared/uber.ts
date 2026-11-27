@@ -64,24 +64,51 @@ function same(a: string, b: string): boolean {
  * Uber's dashboard (UBER_WEBHOOK_SECRET), else the app's client secret. Tolerates a "sha256="
  * prefix and base64. `why` says what failed, without any secret or full signature, for the logs.
  */
-export async function signatureCheck(raw: string, given: string | null): Promise<{ ok: boolean; why: string }> {
-  if (!given) return { ok: false, why: "no X-Uber-Signature header" };
+export async function signatureCheck(raw: string, given: string | null, givenNew: string | null = null): Promise<{ ok: boolean; why: string }> {
+  // Uber sends X-Uber-Signature and, since its signing-key settings (2026-11), X-Uber-Signature-New, which is
+  // signed with the key set in the dashboard. Either one matching any of our keys is enough.
+  const sigs = [["X-Uber-Signature-New", givenNew], ["X-Uber-Signature", given]].filter(([, v]) => !!v) as [string, string][];
+  if (!sigs.length) return { ok: false, why: "no X-Uber-Signature / X-Uber-Signature-New header" };
   const keys = [["UBER_WEBHOOK_SECRET", Deno.env.get("UBER_WEBHOOK_SECRET")], ["UBER_CLIENT_SECRET", Deno.env.get("UBER_CLIENT_SECRET")]]
     .filter(([, v]) => !!v) as [string, string][];
   if (!keys.length) return { ok: false, why: "no signing key set" };
-  const g = given.trim().replace(/^sha256=/i, "");
-  for (const [name, key] of keys) {
-    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(raw)));
+  const body = new TextEncoder().encode(raw);
+  for (const [kname, key] of keys) {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key.trim()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, body));
     const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
     const b64 = btoa(String.fromCharCode(...mac));
-    if (same(g.toLowerCase(), hex) || same(g, b64)) return { ok: true, why: name };
+    for (const [hname, given1] of sigs) {
+      const g = given1.trim().replace(/^sha256=/i, "");
+      if (same(g.toLowerCase(), hex) || same(g, b64)) return { ok: true, why: `${hname} with ${kname}` };
+    }
   }
-  return { ok: false, why: `no key matched (keys tried: ${keys.map(([n]) => n).join(", ")}; header length ${given.length}, starts "${given.slice(0, 6)}"; body ${raw.length} bytes)` };
+  return {
+    ok: false,
+    why: `no key matched (keys tried: ${keys.map(([n]) => n).join(", ")}; headers: ${sigs.map(([n, v]) => `${n} len ${v.length} starts "${v.slice(0, 6)}"`).join(", ")}; body ${body.length} bytes)`,
+  };
 }
 
-export async function signatureOk(raw: string, given: string | null): Promise<boolean> {
-  return (await signatureCheck(raw, given)).ok;
+export async function signatureOk(raw: string, given: string | null, givenNew: string | null = null): Promise<boolean> {
+  return (await signatureCheck(raw, given, givenNew)).ok;
+}
+
+/**
+ * Where to read an order. Uber's resource_href names api.uber.com (/v2/eats/order/<id>) even for sandbox
+ * stores, and a token only works on its own domain, so: Uber's path on OUR API host first, then the
+ * documented v2 / v1 paths. Only ever our UBER_API host.
+ */
+export function orderUrls(href: string, orderId: string): string[] {
+  const id = encodeURIComponent(orderId);
+  const out: string[] = [];
+  try {
+    const u = new URL(href);
+    if (/^\/v[12]\/(eats|delivery)\/orders?\/[A-Za-z0-9-]+$/.test(u.pathname)) out.push(`${UBER_API}${u.pathname}`);
+  } catch { /* no usable href */ }
+  for (const p of [`/v2/eats/order/${id}`, `/v1/eats/order/${id}`, `/v1/delivery/order/${id}`]) {
+    if (!out.includes(`${UBER_API}${p}`)) out.push(`${UBER_API}${p}`);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- Uber's order -> ours

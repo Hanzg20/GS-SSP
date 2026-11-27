@@ -9,7 +9,7 @@
 //  * everything else answers 200 with an empty body, as Uber asks.
 // An event for an Uber store no sys admin linked (Cael) is logged, not taken in.
 
-import { serviceClient, signatureCheck, toOurOrder, uberToken, UBER_API } from "../_shared/uber.ts";
+import { orderUrls, serviceClient, signatureCheck, toOurOrder, uberToken } from "../_shared/uber.ts";
 
 const ok = () => new Response(null, { status: 200 });
 
@@ -17,7 +17,8 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
   const raw = await req.text();
   const given = req.headers.get("x-uber-signature");
-  const sig = await signatureCheck(raw, given);
+  const givenNew = req.headers.get("x-uber-signature-new");
+  const sig = await signatureCheck(raw, given, givenNew);
   const headerNames = [...req.headers.keys()].join(",");
   // Every call, refused ones too, into online.uber_webhook_hits (30 days; our logs last 24 h). Never blocks the answer.
   try {
@@ -49,21 +50,28 @@ Deno.serve(async (req: Request) => {
   const done = (result: string) => db.rpc("online_uber_event_done", { p_event_id: eventId, p_result: result });
 
   if (type === "orders.notification" || type === "orders.scheduled.notification") {
-    // Uber says where the order is; only ever its own API host (the signature already vouches for the body).
-    let href = typeof ev.resource_href === "string" ? ev.resource_href : "";
-    if (!href.startsWith(`${UBER_API}/`)) href = `${UBER_API}/v1/eats/order/${encodeURIComponent(orderId)}`;
+    // Uber says where the order is, but on api.uber.com even for sandbox stores: read it from OUR API host
+    // (the token's own domain), trying the documented paths in turn while the answer is 404.
     const token = await uberToken(db);
     if (!token) { await done("fetch_failed:no_token"); return new Response("no_token", { status: 500 }); }
-    let res: Response;
-    try {
-      res = await fetch(href, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
-    } catch (e) {
-      await done("fetch_failed:network"); console.error("[ubereats-webhook] order fetch:", e);
-      return new Response("fetch_failed", { status: 500 });
+    let res: Response | null = null;
+    let text = "";
+    const tried: string[] = [];
+    for (const url of orderUrls(typeof ev.resource_href === "string" ? ev.resource_href : "", orderId)) {
+      try {
+        res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+      } catch (e) {
+        await done("fetch_failed:network"); console.error("[ubereats-webhook] order fetch:", e);
+        return new Response("fetch_failed", { status: 500 });
+      }
+      text = await res.text();
+      tried.push(`${new URL(url).pathname.replace(orderId, ":id")} ${res.status}`);
+      if (res.status !== 404) break;
     }
-    const text = await res.text();
+    if (!res) { await done("fetch_failed:no_url"); return new Response("fetch_failed", { status: 500 }); }
     if (!res.ok) {
-      await done(`fetch_failed:${res.status}`); console.error(`[ubereats-webhook] order ${orderId}: ${res.status} ${text.slice(0, 300)}`);
+      await done(`fetch_failed:${res.status} (${tried.join("; ")})`.slice(0, 200));
+      console.error(`[ubereats-webhook] order ${orderId}: ${tried.join("; ")} ${text.slice(0, 300)}`);
       return new Response("fetch_failed", { status: res.status >= 500 || res.status === 401 || res.status === 429 ? 500 : 200 });
     }
     // deno-lint-ignore no-explicit-any
