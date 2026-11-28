@@ -151,7 +151,7 @@ function optionsOf(groups: Any[] | undefined, out: string[] = []): string[] {
 export interface OurOrder {
   id: string; display_id: string | null; type: string | null; customer_name: string | null; customer_phone: string | null;
   note: string | null; placed_at: string | null; subtotal_cents: number; tax_cents: number;
-  items: { name: string; options: string[]; quantity: number; unit_price_cents: number; note: string | null }[];
+  items: { product_id: string | null; name: string; options: string[]; quantity: number; unit_price_cents: number; note: string | null }[];
 }
 
 /** GET order answer (v1 flat, or v2 { order: {...} }) -> what online_uber_order_in takes. */
@@ -162,7 +162,10 @@ export function toOurOrder(body: Any): OurOrder | null {
   const items = cartItems.map((i: Any) => {
     const n = qty(i.quantity);
     const unit = cents(i.price?.unit_price ?? i.price?.unit) ?? (cents(i.price?.total_price) != null ? Math.round(cents(i.price.total_price)! / n) : 0);
+    // A dish from our own menu upload carries our product id (uber-menu.ts); online_uber_order_in checks it is the store's.
+    const ext = String(i.external_data ?? "");
     return {
+      product_id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ext) ? ext : null,
       name: String(i.title ?? i.name ?? "?"),
       options: optionsOf(i.selected_modifier_groups),
       quantity: n,

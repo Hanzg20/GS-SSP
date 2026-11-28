@@ -118,3 +118,8 @@ verify_jwt = false
 
 [functions.ubereats-action]
 verify_jwt = true
+
+[functions.ubereats-menu]
+# Woken every minute by pg_cron (online.uber_menu_kick) when a store's menu or a sold-out dish is due
+# to go to Uber, and by Cael's "push now". Acts only on what the database says is due, like arke-sweep.
+verify_jwt = false
