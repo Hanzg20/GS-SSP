@@ -565,6 +565,17 @@
     <string name="arke_urgent_banner">%1$s is waiting! Cancelled and refunded in %2$d min unless accepted</string>
     <string name="arke_status_cancelled">Cancelled</string>
     <string name="arke_uber_rejected">%1$s rejected on Uber Eats; Uber refunds the customer</string>
+    <string name="arke_uber_open">Open</string>
+    <string name="arke_uber_paused">Paused</string>
+    <string name="arke_uber_unknown">Unknown</string>
+    <string name="arke_uber_hours">Outside menu hours</string>
+    <string name="arke_uber_by_uber">Paused by Uber</string>
+    <string name="arke_uber_offline">Offline</string>
+    <string name="arke_uber_pause_for">Stop new Uber orders for:</string>
+    <string name="arke_uber_resume">Take Uber orders again</string>
+    <string name="arke_uber_paused_until">Uber Eats paused until %1$s</string>
+    <string name="arke_uber_resumed">Uber Eats: taking orders again</string>
+    <string name="arke_uber_no_permission">Uber hasn\'t allowed us to pause or resume the store yet. Use the Uber Eats tablet.</string>
     <string name="arke_status_picked_up">Picked up</string>
     <string name="arke_col_out">Out for delivery</string>
     <string name="arke_delivery">Delivery</string>

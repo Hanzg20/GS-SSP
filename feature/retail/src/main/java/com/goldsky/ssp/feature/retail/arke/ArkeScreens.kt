@@ -112,7 +112,10 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
     var accepting by remember { mutableStateOf<Order?>(null) }
     var rejecting by remember { mutableStateOf<Order?>(null) }
     var bringingBack by remember { mutableStateOf<Order?>(null) }
+    var uberOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.dismissArrival(); vm.refreshNow() }
+    // Open or paused on Uber: also changed on Uber's own tablet, so asked again while this screen is up.
+    LaunchedEffect(Unit) { while (true) { vm.refreshUber(); kotlinx.coroutines.delay(60_000) } }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,6 +124,10 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
             Text(stringResource(R.string.arke_title), fontSize = 24.sp, fontWeight = FontWeight.Black, color = screenText)
             Spacer(Modifier.weight(1f))
             if (!vm.online) Text(stringResource(R.string.arke_offline), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+            if (vm.uberStores.isNotEmpty()) {
+                Spacer(Modifier.width(12.dp))
+                UberStatusButton(vm) { uberOpen = true }
+            }
         }
         vm.message?.let { msg ->
             Surface(color = Color(0xFFFFF7E6), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -201,11 +208,78 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
     accepting?.let { o ->
         AcceptDialog(o, onDismiss = { accepting = null }) { minutes -> accepting = null; vm.accept(context, o, minutes, staffName) }
     }
+    if (uberOpen) UberStatusDialog(vm, staffName, onDismiss = { uberOpen = false })
     bringingBack?.let { o ->
         BackDialog(o, onDismiss = { bringingBack = null }) { reason -> bringingBack = null; vm.back(context, o, reason, staffName) }
     }
     rejecting?.let { o ->
         RejectDialog(o, onDismiss = { rejecting = null }) { reason -> rejecting = null; vm.reject(context, o, reason, staffName) }
+    }
+}
+
+/** What to say about a store on Uber, and its colour. Only Uber's own answer counts as open. */
+private fun uberLabel(s: ArkeOrderRepository.UberStore): Pair<Int, Color> = when {
+    s.online -> R.string.arke_uber_open to Color(0xFF06C167)
+    s.pausedByStore -> R.string.arke_uber_paused to Color(0xFFDC2626)
+    s.status == null -> R.string.arke_uber_unknown to Color(0xFF64748B)
+    s.offline_reason == "OUT_OF_MENU_HOURS" -> R.string.arke_uber_hours to Color(0xFF64748B)
+    s.offline_reason == "PAUSED_BY_UBER" -> R.string.arke_uber_by_uber to Color(0xFFDC2626)
+    else -> R.string.arke_uber_offline to Color(0xFFDC2626)
+}
+
+/** "Uber Eats: open / paused" in the header; with several Uber stores, one that isn't open is the one shown. */
+@Composable
+private fun UberStatusButton(vm: ArkeViewModel, onClick: () -> Unit) {
+    val shown = vm.uberStores.firstOrNull { it.pausedByStore } ?: vm.uberStores.firstOrNull { !it.online } ?: vm.uberStores.first()
+    val (label, color) = uberLabel(shown)
+    Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White)) {
+        Box(Modifier.size(12.dp).background(color, RoundedCornerShape(6.dp)))
+        Spacer(Modifier.width(8.dp))
+        Text("Uber Eats · " + stringResource(label), fontWeight = FontWeight.Black)
+    }
+}
+
+/** Pause new Uber Eats orders for a while, or take them again. */
+@Composable
+private fun UberStatusDialog(vm: ArkeViewModel, staffName: String?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White) {
+            Column(Modifier.padding(20.dp).width(380.dp)) {
+                Text("Uber Eats", fontWeight = FontWeight.Black, fontSize = 20.sp)
+                vm.uberStores.forEach { st ->
+                    val (label, color) = uberLabel(st)
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(st.name ?: "Uber Eats", modifier = Modifier.weight(1f))
+                        Text(stringResource(label), color = color, fontWeight = FontWeight.Black)
+                    }
+                }
+                Divider(Modifier.padding(vertical = 12.dp))
+                if (vm.uberBusy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    Text(stringResource(R.string.arke_uber_pause_for), fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        listOf(30, 60, 120).forEach { m ->
+                            Button(onClick = { vm.pauseUber(context, m, staffName); onDismiss() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                modifier = Modifier.weight(1f).height(56.dp)) {
+                                Text(stringResource(R.string.arke_minutes, m), fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                    // Also when Uber couldn't be asked: the store may be paused.
+                    if (vm.uberStores.any { !it.online }) {
+                        Button(onClick = { vm.resumeUber(context, staffName); onDismiss() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Green),
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
+                            Text(stringResource(R.string.arke_uber_resume), fontWeight = FontWeight.Black, fontSize = 17.sp)
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End).padding(top = 8.dp)) { Text(stringResource(R.string.arke_cancel)) }
+            }
+        }
     }
 }
 
@@ -308,11 +382,15 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
             o.items.forEach { l ->
                 Text("${l.quantity} × ${l.name}", fontWeight = FontWeight.Bold)
                 l.options.forEach { Text("   + $it", fontSize = 13.sp, color = Sky) }
-                l.note?.takeIf { it.isNotBlank() }?.let { Text("   * $it", fontSize = 13.sp, color = Color.Gray) }
+                l.note?.takeIf { it.isNotBlank() }?.let {
+                    if (it.startsWith("ALLERGY")) Text("   * $it", fontSize = 15.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Black)
+                    else Text("   * $it", fontSize = 13.sp, color = Color.Gray)
+                }
             }
             o.note?.takeIf { it.isNotBlank() }?.let {
                 Surface(color = Color(0xFFFFF7E6), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    Text(it, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp))
+                    Text(it, fontWeight = FontWeight.Bold, color = if (it.startsWith("ALLERGY")) Color(0xFFDC2626) else Color.Unspecified,
+                        modifier = Modifier.padding(8.dp))
                 }
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

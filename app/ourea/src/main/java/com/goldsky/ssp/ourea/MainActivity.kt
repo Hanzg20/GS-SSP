@@ -270,7 +270,7 @@ class MainActivity : ComponentActivity() {
                         if (destination != OureaDestination.ONLINE) com.goldsky.ssp.feature.retail.arke.ArkeArrivalBanner(arke) { destination = OureaDestination.ONLINE }
                         Box(modifier = Modifier.weight(1f)) {
                             when (destination) {
-                                OureaDestination.ONLINE -> com.goldsky.ssp.feature.retail.arke.ArkeOrdersScreen(arke, signedIn.name, onDark = true)
+                                OureaDestination.ONLINE -> com.goldsky.ssp.feature.retail.arke.ArkeOrdersScreen(arke, signedIn.name, onDark = darkTheme)
                                 OureaDestination.TABLES, OureaDestination.CHECKOUT -> {
                                     val openCheck = dine.check
                                     if (destination == OureaDestination.TABLES && openCheck == null) {

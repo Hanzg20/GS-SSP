@@ -38,8 +38,13 @@
    - 推上去的就是 Arke 卖的：门店在售、没有"线上隐藏"的 RETAIL 商品，按 `attributes.category` 分类（没分类 = "Menu"），带选项（`modifier_groups`，每个选项在 Uber 是一个 item）、照片（只要 https）、描述、税率（`tax_rate`，价外税）；价格 = Cael 价 + 门店的 Uber 加价（`price_markup_bps`）；营业时间 = Arke 的线上营业时间，没设就全天。`stock_qty <= 0` 的菜上去就是售罄（suspend 一年）。菜的 `external_data` 是我们的商品 id，Uber 来单时订单行带回 `product_id`（`online_uber_order_in` 只认本店的商品）。
    - 什么时候推：改菜（名字、价格、选项、分类、上下架、线上隐藏）或改营业时间 → 门店菜单标"待推"，最后一次改动 1 分钟后整份上传（连着改只推一次）。只是卖完 / 补货（`stock_qty` 跨过 0，卖单、Ourea 库存、Cael 都算）→ 单个菜品更新（`POST .../menus/items/{id}`，suspend / 取消 suspend）。pg_cron 每分钟 `online.uber_menu_kick`，有事才叫 `ubereats-menu`；失败按 1、2、3…最多 30 分钟间隔重试，结果显示在 Cael。从没整份上传过的门店不发单品更新（Uber 会 404）；单品 404 就改成整份重推。空菜单、一周都不营业的菜单不推（不会把 Uber 菜单清空）。
    - 沙盒实测（Test3 Cafe，Scan E2E 的 8 道菜）：`PUT /v2/eats/stores/{id}/menus` 204，读回 4 个分类、15 个 item（8 道菜 + 7 个选项）、2 个选项组、售罄的小笼包是 suspended；拍黄瓜改库存 0 → Uber 上 suspended，改回 → 取消 suspend（`suspend_until: null` 有效）；库存从空改成 5（没跨 0）不触发推送；改描述 → 1 分钟后 cron 自动整份重推。
-   - 还没做：暂停接单（`POST /v1/eats/store/{id}/status` 要 `eats.store.status.write` scope，我们的令牌没有）；按 Uber 菜单类型（外送 / 自取）分开定价。
-5. 正式验收：建 PRODUCTION 应用，按 Uber 的验收清单过一遍。
+   - 还没做：按 Uber 菜单类型（外送 / 自取）分开定价。
+5. 正式验收。Uber 的顺序（going-live 文档）：约联合端到端测试 → Uber 放行后，用单独的正式 Uber 账号建 PRODUCTION 应用 → 把 client_id 发给 Uber 给权限开白名单 → 勾选权限、填 Webhook、存密钥（`UBER_ENV=production`）→ 试点门店（提前一周告诉合作经理，连续 3 天成功率 98% 以上）→ 更多门店。NDA 和 API 许可协议已签（老板 2026-11-28）。验收清单里缺的先补：
+   - **5a 暂停 / 恢复、备餐时间、过敏原、餐具（2026-11-28 已做、已部署）**（迁移 `2026-11-28_uber_eats_store_status.sql`，Edge Function `ubereats-store`）：
+     - 暂停 / 恢复：Ourea 线上订单右上角显示 Uber 现在的状态（每次都问 Uber，问不到就显示"状态未知"），点开可暂停 30 / 60 / 120 分钟或恢复，店里关联的所有 Uber 门店一起改；全部被 Uber 接受才算成功，谁点的记在 `online.uber_status_log`。路径是 `/v1/eats/store/{id}/status`（`stores` 那个 404）。改状态要 `eats.store.status.write`，单独申请、单独缓存令牌（`uber_tokens.env = 'sandbox:status'`），没有这个权限也不影响收单。**沙盒应用本来就有这个权限**（以前没申请而已）。模拟器 Ourea 实测：三家测试店暂停 → 读回 Paused，恢复 → 读回 Open。到点自动恢复还没等着看过。
+     - 备餐时间：在读过的 Uber 文档里没找到改门店备餐时间的接口（门店详情只能读 `avg_prep_time`）；接单时把店员选的分钟数作为 `pickup_time`（Unix 秒）传过去，Uber 回 400 就不带它再接一次。**等真单验证。**
+     - 过敏原：`special_requests` / `customer_request` 下任何 `allerg*` 字段都写成 `ALLERGY: …`，放在菜品 / 整单备注最前面（订单卡片红字，厨房单照印），读不懂的也提示去看 Uber，不会丢；备注上限放宽（菜品 1000、整单 1500）。要餐具（`packaging.disposable_items.should_include`）写成 "Include cutlery"。字段位置来自文档摘要，只有单元测试，**等带过敏的测试单验证**（POS 门店默认关闭过敏备注，要 Uber 开）。
+   - 5b 商家授权接入（`eats.pos_provisioning`，OAuth 授权码 + `pos_data`，`store.provisioned` / `store.deprovisioned`）：还没做。
 
 ## 要老板办的事
 

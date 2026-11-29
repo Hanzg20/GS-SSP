@@ -157,6 +157,39 @@ object ArkeOrderRepository {
     /** Couldn't hand it over: back in the store (READY), [reason] kept. */
     suspend fun back(o: Order, reason: String?, staffName: String?) = step(o.id, "BACK", reason = reason, staffName = staffName, uber = o.isUber)
 
+    /** A linked Uber Eats store as Uber says it is now; [status] null = Uber couldn't be asked ([error] says why). */
+    @Serializable
+    data class UberStore(val id: String, val name: String? = null, val status: String? = null,
+                         val offline_reason: String? = null, val error: String? = null) {
+        val online: Boolean get() = status == "ONLINE"
+        val pausedByStore: Boolean get() = status == "PAUSED" || !online && offline_reason == "PAUSED_BY_RESTAURANT"
+    }
+
+    /** [message] null with [ok] false = unreachable; [stores] null = not read (keep what was shown as unknown). */
+    data class UberStatusResult(val ok: Boolean, val message: String? = null, val stores: List<UberStore>? = null)
+
+    @Serializable private data class UberStoreRequest(val action: String, val minutes: Int? = null, val staff_name: String? = null, val device_sn: String? = null)
+    @Serializable private data class UberStoreResponse(val success: Boolean = false, val message: String? = null, val stores: List<UberStore>? = null)
+
+    private suspend fun uberStore(action: String, minutes: Int? = null, staffName: String? = null): UberStatusResult = withContext(Dispatchers.IO) {
+        try {
+            SupabaseClientProvider.ensureAuthenticated()
+            val r = SupabaseClientProvider.invokeFunction("ubereats-store",
+                UberStoreRequest(action, minutes, staffName, DeviceRepository.getPersistedDeviceSn())).body<UberStoreResponse>()
+            if (!r.success) Log.w(TAG, "Uber store $action refused: ${r.message}")
+            UberStatusResult(r.success, r.message ?: if (r.success) null else "failed", r.stores)
+        } catch (e: Exception) {
+            Log.w(TAG, "Uber store $action failed: ${e.message}")
+            UberStatusResult(false, null)
+        }
+    }
+
+    /** This store on Uber Eats now (supabase/functions/ubereats-store); an empty list = not on Uber Eats. */
+    suspend fun uberStatus() = uberStore("status")
+    /** No new Uber Eats orders for [minutes]; ok only when Uber took it for every linked store. */
+    suspend fun uberPause(minutes: Int, staffName: String?) = uberStore("pause", minutes, staffName)
+    suspend fun uberResume(staffName: String?) = uberStore("resume", staffName = staffName)
+
     /** Gives a rejected order's payment back: VOIDED / REFUNDED, else the error ("offline" = unreachable). */
     suspend fun refund(orderId: String): OnlinePaymentRepository.RefundResult = withContext(Dispatchers.IO) {
         try {

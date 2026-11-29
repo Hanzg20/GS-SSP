@@ -1,6 +1,6 @@
 // Uber Eats step 3 (docs/uber_eats_design.md): the store moves an Uber order on Ourea / Iris.
 // Uber first, then us -- an order is never shown accepted / rejected here unless Uber said yes:
-//   ACCEPT  (NEW)                  -> POST /v1/eats/orders/{id}/accept_pos_order
+//   ACCEPT  (NEW)                  -> POST /v1/eats/orders/{id}/accept_pos_order   (pickup_time = the minutes staff picked)
 //   REJECT  (NEW)                  -> POST /v1/eats/orders/{id}/deny_pos_order   (Uber cancels and refunds the eater)
 //   REJECT  (ACCEPTED / READY)     -> POST /v1/eats/orders/{id}/cancel
 //   READY, PICKED_UP, OUT, DELIVERED, BACK -> ours only (the courier / eater follow Uber's own app)
@@ -99,7 +99,11 @@ Deno.serve(async (req: Request) => {
 
   // Uber first, for the steps Uber has to know.
   let call: { action: string; body: unknown } | null = null;
-  if (step === "ACCEPT" && o.status === "NEW") call = { action: "accept_pos_order", body: { reason: "accepted" } };
+  if (step === "ACCEPT" && o.status === "NEW") {
+    // pickup_time: when it will be ready (Unix seconds), so Uber times the courier -- the same minutes as our ready_by.
+    const ready = Math.floor(Date.now() / 1000) + Math.max(1, Math.min(minutes ?? 20, 240)) * 60;
+    call = { action: "accept_pos_order", body: { reason: "accepted", pickup_time: ready } };
+  }
   else if (step === "REJECT" && !reason) return json({ success: false, message: "reason_required" });
   else if (step === "REJECT" && o.status === "NEW") call = { action: "deny_pos_order", body: { reason: { explanation: reason, code: denyCode(reason) } } };
   else if (step === "REJECT" && (o.status === "ACCEPTED" || o.status === "READY")) call = { action: "cancel", body: { reason: cancelCode(reason), details: reason } };
@@ -107,7 +111,12 @@ Deno.serve(async (req: Request) => {
   if (call) {
     const token = await uberToken(db);
     if (!token) return json({ success: false, message: "uber_no_token" });
-    const r = await uberPost(token, o.external_id, call.action, call.body);
+    let r = await uberPost(token, o.external_id, call.action, call.body);
+    if (r.http === 400 && call.action === "accept_pos_order") {
+      // Not accepted. If the ready time is what Uber refused, the order still has to be taken.
+      console.error(`[ubereats-action] accept ${o.code ?? o.external_id} with pickup_time refused, trying without: ${r.text}`);
+      r = await uberPost(token, o.external_id, call.action, { reason: "accepted" });
+    }
     console.log(`[ubereats-action] ${step} ${o.code ?? o.external_id} ${r.path}: ${r.http} ${r.text}`);
     if (!r.ok) return json({ success: false, message: `uber_${r.http || "unreachable"}${r.text ? `: ${r.text.slice(0, 160)}` : ""}` });
   }

@@ -1,7 +1,7 @@
 // deno test --allow-env --allow-net supabase/functions/_shared/uber_test.ts
 // Uber's order (v1 and v2 shapes from developer.uber.com) -> ours; the webhook signature.
 
-import { cents, signatureOk, toOurOrder } from "./uber.ts";
+import { allergyOf, cents, signatureOk, toOurOrder } from "./uber.ts";
 
 function eq(a: unknown, b: unknown, what: string) {
   const x = JSON.stringify(a), y = JSON.stringify(b);
@@ -62,6 +62,25 @@ Deno.test("v2 order (wrapped, carts, amount_e5, nested options)", () => {
   eq(o.items[0].note, "no onion", "note");
   eq(o.items[0].unit_price_cents, 1000, "unit price");
   eq([o.subtotal_cents, o.tax_cents], [1000, 130], "money");
+});
+
+Deno.test("allergy: first in the note, any shape, never dropped; cutlery", () => {
+  const allergy = { allergens_to_exclude: [{ type: "PEANUTS", freeform_text: "" }, { type: "OTHER", freeform_text: "kiwi" }], allergy_instructions: "severe" };
+  const want = "ALLERGY: PEANUTS, kiwi, severe";
+  eq(allergyOf({ special_requests: { allergy } }), want, "object");
+  eq(allergyOf({ special_requests: [{ allergy }] }), want, "list");
+  eq(allergyOf({ customer_request: { allergy } }), want, "customer_request");
+  eq(allergyOf({ special_requests: { allergy: { code: 7 } } }), "ALLERGY: see the order on Uber Eats", "unreadable still says so");
+  eq(allergyOf({ special_requests: { allergy: { allergens_to_exclude: [], allergy_instructions: "" } } }), null, "empty = none");
+  eq(allergyOf({ special_requests: { allergy: null } }), null, "null = none");
+  eq(allergyOf({ title: "Allergy-free cookie" }), null, "a dish name is not an allergy");
+  const order = (include: unknown) => toOurOrder({
+    id: "f9a2f3c4-0000-4000-8000-000000000003", packaging: { disposable_items: { should_include: include } },
+    cart: { special_instructions: "ring twice", special_requests: { allergy }, items: [{ title: "Noodles", quantity: 1, special_instructions: "less oil", special_requests: { allergy } }] },
+  })!;
+  eq(order(true).items[0].note, `${want} | less oil`, "dish note");
+  eq(order(true).note, `${want} | ring twice | Include cutlery`, "order note");
+  eq(order(false).note, `${want} | ring twice`, "no cutlery asked");
 });
 
 Deno.test("not an order", () => {

@@ -10,6 +10,8 @@ export const UBER_ENV = (Deno.env.get("UBER_ENV") ?? "sandbox").toLowerCase() ==
 export const UBER_AUTH = UBER_ENV === "production" ? "https://auth.uber.com" : "https://sandbox-login.uber.com";
 export const UBER_API = UBER_ENV === "production" ? "https://api.uber.com" : "https://test-api.uber.com";
 export const UBER_SCOPE = "eats.order eats.store";
+/** Pausing / resuming a store: its own token, so an app without this scope still takes orders. */
+export const UBER_STATUS_SCOPE = "eats.store.status.write";
 
 export function serviceClient(): SupabaseClient {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -34,9 +36,10 @@ export async function freshToken(db: SupabaseClient | null, scope = UBER_SCOPE):
     return { http: res.status, error: String(data.error ?? text.slice(0, 300)), error_description: data.error_description as string | undefined };
   }
   const r: TokenResult = { token: data.access_token, scope: data.scope as string, expires_in: Number(data.expires_in ?? 0) };
-  // Only a token carrying both scopes is shared: a narrower test token must not replace it.
-  if (db && scope === UBER_SCOPE) {
-    const { error } = await db.rpc("online_uber_token_save", { p_env: UBER_ENV, p_token: r.token, p_scope: r.scope ?? scope, p_expires_in: r.expires_in });
+  // Only these two exact scopes are shared, each under its own key: a narrower test token must not replace one.
+  const key = scope === UBER_SCOPE ? UBER_ENV : scope === UBER_STATUS_SCOPE ? `${UBER_ENV}:status` : null;
+  if (db && key) {
+    const { error } = await db.rpc("online_uber_token_save", { p_env: key, p_token: r.token, p_scope: r.scope ?? scope, p_expires_in: r.expires_in });
     if (error) console.error("[uber] token not cached:", error.message);
   }
   return r;
@@ -49,6 +52,15 @@ export async function uberToken(db: SupabaseClient): Promise<string | null> {
   const r = await freshToken(db);
   if (!r.token) console.error(`[uber] no token: ${r.http ?? ""} ${r.error} ${r.error_description ?? ""}`);
   return r.token ?? null;
+}
+
+/** The token for changing a store's status; the error is Uber's ("invalid_scope" = the app wasn't given the scope). */
+export async function uberStatusToken(db: SupabaseClient): Promise<TokenResult> {
+  const { data } = await db.rpc("online_uber_token", { p_env: `${UBER_ENV}:status` });
+  if (data?.access_token) return { token: data.access_token as string };
+  const r = await freshToken(db, UBER_STATUS_SCOPE);
+  if (!r.token) console.error(`[uber] no status token: ${r.http ?? ""} ${r.error} ${r.error_description ?? ""}`);
+  return r;
 }
 
 /** X-Uber-Signature: HMAC-SHA256 of the raw body, lowercase hex. Constant-time compare. */
@@ -148,6 +160,46 @@ function optionsOf(groups: Any[] | undefined, out: string[] = []): string[] {
   return out;
 }
 
+/** Every piece of text in a value, in order; an "OTHER" type says nothing next to its own words. */
+function textsIn(v: Any, out: string[] = []): string[] {
+  if (typeof v === "string") { if (v.trim() && v.trim().toUpperCase() !== "OTHER" && !out.includes(v.trim())) out.push(v.trim()); }
+  else if (Array.isArray(v)) v.forEach((x) => textsIn(x, out));
+  else if (v && typeof v === "object") Object.values(v).forEach((x) => textsIn(x, out));
+  return out;
+}
+
+/** null, "", false, and lists / objects of only those. */
+const blank = (v: Any): boolean => v == null || v === "" || v === false
+  || (typeof v === "object" && Object.values(v).every(blank));
+
+/**
+ * The eater's allergies on a dish or a cart, as one line for the kitchen, else null. Uber's docs put them in
+ * special_requests.allergy (allergens_to_exclude [{type, freeform_text}], allergy_instructions) -- as an object
+ * or a list, depending on the page -- and no sandbox order has had one yet. So anything named "allerg..." under
+ * special_requests or customer_request counts, and one we can't read still says to check Uber. Never dropped.
+ */
+export function allergyOf(x: Any): string | null {
+  const found: Any[] = [];
+  const look = (v: Any) => {
+    if (Array.isArray(v)) v.forEach(look);
+    else if (v && typeof v === "object") {
+      for (const [k, w] of Object.entries(v)) {
+        if (/allerg/i.test(k)) { if (!blank(w)) found.push(w); }
+        else look(w);
+      }
+    }
+  };
+  look(x?.special_requests);
+  look(x?.customer_request);
+  look({ allergy: x?.allergy });
+  if (!found.length) return null;
+  const texts = textsIn(found);
+  return `ALLERGY: ${texts.length ? texts.join(", ") : "see the order on Uber Eats"}`;
+}
+
+const joined = (...parts: (string | null | undefined)[]): string | null =>
+  parts.map((p) => (typeof p === "string" ? p.trim() : "")).filter(Boolean).join(" | ") || null;
+
 export interface OurOrder {
   id: string; display_id: string | null; type: string | null; customer_name: string | null; customer_phone: string | null;
   note: string | null; placed_at: string | null; subtotal_cents: number; tax_cents: number;
@@ -170,7 +222,8 @@ export function toOurOrder(body: Any): OurOrder | null {
       options: optionsOf(i.selected_modifier_groups),
       quantity: n,
       unit_price_cents: unit ?? 0,
-      note: (i.special_instructions ?? i.customer_request?.special_instructions ?? null) || null,
+      // The allergy first: the kitchen ticket and the card show the note under the dish.
+      note: joined(allergyOf(i), i.special_instructions ?? i.customer_request?.special_instructions),
     };
   });
   const eater = o.eater ?? o.customers?.[0] ?? {};
@@ -190,7 +243,11 @@ export function toOurOrder(body: Any): OurOrder | null {
     type: o.type ?? o.fulfillment_type ?? null,
     customer_name: name,
     customer_phone: phone,
-    note: (o.cart?.special_instructions ?? o.carts?.[0]?.special_instructions ?? null) || null,
+    note: joined(
+      allergyOf(o.cart) ?? allergyOf(o.carts?.[0]) ?? allergyOf(o),
+      o.cart?.special_instructions ?? o.carts?.[0]?.special_instructions,
+      (o.packaging ?? o.cart?.packaging)?.disposable_items?.should_include === true ? "Include cutlery" : null,
+    ),
     placed_at: o.placed_at ?? o.created_time ?? null,
     subtotal_cents: subtotal,
     tax_cents: tax,

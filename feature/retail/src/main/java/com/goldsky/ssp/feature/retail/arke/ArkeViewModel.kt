@@ -144,6 +144,50 @@ class ArkeViewModel : ViewModel() {
                       else context.getString(R.string.arke_refund_failed, code, refund.reason ?: refund.error ?: "?")
         }
 
+    /** This store's Uber Eats stores as Uber says they are; empty = not on Uber Eats, or not asked yet. */
+    var uberStores by mutableStateOf<List<ArkeOrderRepository.UberStore>>(emptyList())
+        private set
+    /** Pausing / resuming Uber Eats is running. */
+    var uberBusy by mutableStateOf(false)
+        private set
+
+    private fun showUber(stores: List<ArkeOrderRepository.UberStore>?) {
+        // Not read: the last answer may be out of date, so it is shown as unknown, never as still open / paused.
+        uberStores = stores ?: uberStores.map { it.copy(status = null, offline_reason = null, error = "offline") }
+    }
+
+    suspend fun refreshUber() {
+        if (uberBusy) return
+        val r = ArkeOrderRepository.uberStatus()
+        // Staff tapped pause / resume meanwhile: that answer is newer.
+        if (!uberBusy) showUber(r.stores)
+    }
+
+    private fun changeUber(context: Context, done: String, block: suspend () -> ArkeOrderRepository.UberStatusResult) {
+        if (uberBusy) return
+        uberBusy = true
+        viewModelScope.launch {
+            val r = block()
+            showUber(r.stores)
+            message = when {
+                r.ok -> done
+                r.message == null -> context.getString(R.string.arke_step_offline)
+                r.message!!.startsWith("uber_no_permission") -> context.getString(R.string.arke_uber_no_permission)
+                else -> context.getString(R.string.arke_step_failed, r.message)
+            }
+            uberBusy = false
+        }
+    }
+
+    /** No new Uber Eats orders for [minutes] (Uber starts them again by itself after that). */
+    fun pauseUber(context: Context, minutes: Int, staffName: String?) {
+        val until = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + minutes * 60000L))
+        changeUber(context, context.getString(R.string.arke_uber_paused_until, until)) { ArkeOrderRepository.uberPause(minutes, staffName) }
+    }
+
+    fun resumeUber(context: Context, staffName: String?) =
+        changeUber(context, context.getString(R.string.arke_uber_resumed)) { ArkeOrderRepository.uberResume(staffName) }
+
     fun reprint(context: Context, o: Order, staffName: String?) {
         viewModelScope.launch { printTicket(context, o, staffName) }
     }
