@@ -70,9 +70,17 @@
    - **商家自己配送的流程和状态（2026-11-30，迁移 `2026-11-30_uber_eats_delivery_status.sql`；服务器和 Cael 已上线，Ourea 已编译、没装到平板；真单没测）：**
      - 新的 `DELIVERY_BY_RESTAURANT` 订单改成 `OWN_DELIVERY`（以前是 THIRD_PARTY），在线上订单和配送页走"出发 → 已送达 / 带回"。Uber 没给地址也照收，卡片提示去 Uber 看。接单选的分钟数仍然是"做好"时间，不是"送到"时间。
      - 出发 → `started`，送达 → `delivered`（`POST /v1/eats/orders/{id}/restaurantdelivery/status`，权限 `eats.store.orders.restaurantdelivery.status`，单独申请和缓存令牌 `:delivery`）。`arriving` 不发（没有对应的操作，文档不要求每种都发）。带回再出发不重复发 started。
-     - **先改我们的，再告诉 Uber**（和接单 / 拒单相反）：送餐员已经出发，不能因为 Uber 没答应就卡住。`ubereats-action` 马上发，没成功的由 `ubereats-orders` 重试（1、2、3…最多 30 分钟一次，6 小时内）；除 401 / 403 / 408 / 429 以外的 4xx 算明确拒绝，不再发。没告诉成功时卡片、配送页和"今天已完成"显示"Uber 还没更新，请到 Uber Eats 更新"。**沙盒应用有没有这个权限还不知道。**
+     - **先改我们的，再告诉 Uber**（和接单 / 拒单相反）：送餐员已经出发，不能因为 Uber 没答应就卡住。`ubereats-action` 马上发，没成功的由 `ubereats-orders` 重试（1、2、3…最多 30 分钟一次，6 小时内）；除 401 / 403 / 408 / 429 以外的 4xx 算明确拒绝，不再发。没告诉成功时卡片、配送页和"今天已完成"显示"Uber 还没更新，请到 Uber Eats 更新"。沙盒应用有这个权限（2026-11-30 真单验证）。
      - 配送中的订单也会和 Uber 核对，也能被 Uber 取消（提示"在配送途中被取消，请联系送餐员"）。Uber 已完成的配送单点"结束订单"记为已送达。
    - **预约单（2026-11-30，只有安全提醒）：** `orders.scheduled.notification` 来的单，备注最后加 "SCHEDULED: check the time on Uber Eats"（过敏仍在最前），接单时不传 `pickup_time`。读过的公开文档没写哪个字段是预约时间，也没写两种通知会不会都发、接单期限怎么算；测试店没开预约单通知。Ourea 仍按收到后 11 分钟倒计时。完整功能等 Uber 回复。
+   - **第二轮真单测试（2026-11-30 上午，平板 TB375FC，08:07 装了 e1fd4b3）：**
+     - 62B7D（Test3 门店；Uber 给的类型是 `DELIVERY_BY_UBER`，店名里的 "pickup only" 不代表每单都是自取；7 种 8 份，商品全部对上）：08:16:13 入单时 Ourea 在前台，有横幅；息屏后 08:17:05 看到新订单通知，08:22:22（约 6 分钟）看到通知变成紧急；亮屏后 08:22:52 已在线上订单页；08:23:12 接单，选 15 分钟，接单后没再看到通知。
+     - 老板确认：到单时响一声；闹钟是息屏时开始响的，约每 8 秒一次，接单后停；点通知直接进线上订单页。闹钟开始的准确时间没有记录（老板说约 8 分钟，但 8 分钟时已经接单，通知在约 6 分钟时变成紧急）。
+     - 取消提醒（老板同意后，沙盒 API 只取消这一单一次，等于店家取消；取消前 Uber 是 ACCEPTED）：08:28:42.5 发出，Uber 回 200，08:28:43.7 收到 `orders.cancel`，自动改成 CANCELLED，Uber 读回 CANCELED。平板停在桌面，08:28:46 看到取消通知；08:29:55 店员在 Ourea 确认（记了是谁）。老板确认：桌面弹出通知、闹钟响、点通知直接进线上订单页、确认后停。没查退款；不代表顾客取消。
+     - 8378A（Test2，`DELIVERY_BY_RESTAURANT` → `OWN_DELIVERY`；Uber 只给了 Google 地点编号、送达方式和备注，`business_name` 是空的）：08:39:01 入单（前一次查到的前台应用是 Chrome，不是 PIN 页），08:39:10 在桌面看到通知；08:42:24 接单，Ready by 08:57（15 分钟后）；08:45:37 做好。
+     - **配送状态两种都被 Uber 接受，都是第 1 次就成功：** 08:46:19 出发 → `started`（Uber 的 `estimated_ready_for_pickup_at` 变成 08:46:19，状态仍是 ACCEPTED，`deliveries` 是 null）；08:49:24 送达 → `delivered`，约 15 秒后查 Uber 已是 FINISHED，没有收到别的通知。**沙盒应用有 `eats.store.orders.restaurantdelivery.status` 权限**（令牌 30 天）；正式应用要另外申请。
+     - 测出两个显示问题，已改（Ourea 已编译，10 项 `OrderAlertTest` 通过，**还没装到平板上看**）：① 有配送单时页面变 4 栏，卡片名字旁的 Uber Eats 标签被挤成黑色竖条 → 标签放不下就换行；② Uber 把"大堂见面"写成备注代码 ` MEET_IN_LOBBY`（前面有空格），送达方式仍是 `DELIVER_TO_DOOR`，两个互相矛盾 → 显示和小票改成"在大堂见面交接"，代码不再当备注显示；其他没见过的代码原样保留。
+     - **还没测：** PIN 锁屏时来新单、没送到 → 带回 → 再出发（8378A 没点这两步）、带打印机的小票、新版卡片；地图位置和接单弹窗的问法等老板确认。
    - **没做：Ready 告诉 Uber。** 读过的公开文档没有出餐接口的路径（猜的两个页面 404；零售指南提到 OrderReady，没说餐厅能不能用）。不猜接口，等 Uber 回复。
    - **接单成功率和销售报表（2026-11-30，迁移 `2026-11-30_uber_eats_report.sql`，`cmp_uber_report`，Cael 线上点单 → Uber Eats 下面的卡片；3 / 7 / 30 天，按总数、每天、每个 Uber 门店）：**
      - Uber 的定义（<https://developer.uber.com/docs/eats/quality-and-performance>，2026-11-30 读）：injection success rate = 已接单 ÷ Uber 推来的订单。目标 99.9%，低于 99% 可能收回接口权限或停掉门店；going-live 页要求试点店至少 3 天达到 98%（只说"至少 3 天"，没说连续）。没说顾客在接单前取消怎么算。

@@ -399,13 +399,14 @@ internal fun UberDeliverTo(a: ArkeOrderRepository.Address?) {
                 listOf(a?.line1, a?.business).filter { !it.isNullOrBlank() }.forEach { Text(it!!, fontWeight = FontWeight.Bold) }
                 a?.unit?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.arke_unit, it), fontWeight = FontWeight.Bold) }
                 if (url == null) Text(stringResource(R.string.arke_no_address), color = Color(0xFFDC2626), fontWeight = FontWeight.Black)
-                when (a?.dropoff) {
+                when (a?.handover) {
+                    "MEET_IN_LOBBY" -> R.string.arke_drop_lobby
                     "LEAVE_AT_DOOR" -> R.string.arke_drop_leave
                     "DELIVER_TO_DOOR" -> R.string.arke_drop_hand
                     "CURBSIDE" -> R.string.arke_drop_curb
                     else -> null
                 }?.let { Text(stringResource(it), fontSize = 13.sp) }
-                a?.instructions?.takeIf { it.isNotBlank() }?.let { Text("* $it", fontSize = 13.sp, color = Color.DarkGray) }
+                a?.driverNote?.let { Text("* $it", fontSize = 13.sp, color = Color.DarkGray) }
             }
             if (url != null) Button(onClick = { map = true }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
                 Icon(Icons.Default.Place, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
@@ -447,22 +448,22 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 Text(o.pickup_code ?: "", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Sky)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Four lanes leave little room beside the order number: the badges go under the name, never squeezed.
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(o.customer_name, fontWeight = FontWeight.Black, fontSize = 17.sp)
                         if (o.isUber) {
-                            Spacer(Modifier.width(6.dp))
                             Surface(color = Color.Black, shape = RoundedCornerShape(6.dp)) {
-                                Text("Uber Eats", color = Color(0xFF06C167), fontSize = 12.sp, fontWeight = FontWeight.Black,
+                                Text("Uber Eats", color = Color(0xFF06C167), fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                         if (o.isDelivery) {
-                            Spacer(Modifier.width(6.dp))
                             Surface(color = Purple, shape = RoundedCornerShape(6.dp)) {
                                 Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.DeliveryDining, null, tint = Color.White, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(3.dp))
-                                    Text(stringResource(R.string.arke_delivery), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.arke_delivery), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                 }
                             }
                         }

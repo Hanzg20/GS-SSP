@@ -187,13 +187,14 @@ class ArkeViewModel : ViewModel() {
                     a?.mapsUrl != null -> "Street: map on Ourea"
                     else -> "Address: check Uber Eats"
                 },
-                when (a?.dropoff) {
+                when (a?.handover) {
+                    "MEET_IN_LOBBY" -> "Meet in the lobby"
                     "LEAVE_AT_DOOR" -> "Leave at the door"
                     "DELIVER_TO_DOOR" -> "Hand over at the door"
                     "CURBSIDE" -> "Meet at the curb"
                     else -> null
                 },
-                text(a?.instructions)?.let { "* $it" }, o.customer_phone?.let { "Tel $it" })
+                a?.driverNote?.let { "* $it" }, o.customer_phone?.let { "Tel $it" })
         }
 
         /** The kitchen's copy of an online order: its number, the customer's name, dishes, note (+ the address for a delivery). */

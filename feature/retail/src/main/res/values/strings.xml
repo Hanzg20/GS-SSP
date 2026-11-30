@@ -576,6 +576,7 @@
     <string name="arke_drop_leave">Leave at the door</string>
     <string name="arke_drop_hand">Hand over at the door</string>
     <string name="arke_drop_curb">Meet at the curb</string>
+    <string name="arke_drop_lobby">Meet in the lobby</string>
     <string name="arke_map">Map</string>
     <string name="arke_map_scan">Scan with the driver\'s phone</string>
     <string name="arke_map_open">Open the map here</string>

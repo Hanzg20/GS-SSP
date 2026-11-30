@@ -69,6 +69,19 @@ class OrderAlertTest {
         assertNull(ArkeViewModel.ticketOf(o.copy(external_type = "DELIVERY_BY_UBER"), null).deliveryTo)
     }
 
+    @Test fun `Uber's lobby code in the notes replaces the drop-off, other words stay`() {
+        val a = Address(place_id = "ChIJ1", dropoff = "DELIVER_TO_DOOR", instructions = "MEET_IN_LOBBY")
+        assertEquals("MEET_IN_LOBBY", a.handover)
+        assertNull(a.driverNote)
+        assertEquals("Ring twice", a.copy(instructions = "Ring twice MEET_IN_LOBBY").driverNote)
+        val other = a.copy(instructions = "MEET_OUTSIDE")
+        assertEquals("DELIVER_TO_DOOR", other.handover)
+        assertEquals("MEET_OUTSIDE", other.driverNote)
+        assertEquals("LEAVE_AT_DOOR", Address(dropoff = "LEAVE_AT_DOOR", instructions = "not MEET_IN_LOBBY please").handover)
+        val o = uber.copy(external_type = "DELIVERY_BY_RESTAURANT", delivery_address = a)
+        assertEquals(listOf("STORE DELIVERS", "Street: map on Ourea", "Meet in the lobby"), ArkeViewModel.ticketOf(o, null).deliveryTo)
+    }
+
     @Test fun `for Uber the minutes are when it is ready, for our own delivery when it arrives`() {
         val own = Order(id = "5", status = "NEW", fulfilment = ArkeOrderRepository.OWN_DELIVERY)
         assertTrue(own.promisesArrival)

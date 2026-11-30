@@ -60,9 +60,20 @@ object ArkeOrderRepository {
             return "https://www.google.com/maps/search/?api=1&query=" + enc(words ?: "place") +
                 (place_id?.takeIf { it.isNotBlank() }?.let { "&query_place_id=" + enc(it) } ?: "")
         }
+        /**
+         * Uber puts "meet in the lobby" in the notes as a code (" MEET_IN_LOBBY", 2026-11-30) while [dropoff] still says
+         * DELIVER_TO_DOOR: the code is what the eater picked. Any other code stays in [driverNote] as Uber sent it.
+         */
+        private val lobby: Boolean get() = instructions?.let { LOBBY.containsMatchIn(it) } == true
+        /** How to hand it over: MEET_IN_LOBBY or [dropoff]. */
+        val handover: String? get() = if (lobby) "MEET_IN_LOBBY" else dropoff
+        /** The notes without that code; null = nothing else was written. */
+        val driverNote: String? get() = instructions?.let { if (lobby) it.replace(LOBBY, "") else it }?.trim()?.takeIf { it.isNotEmpty() }
         val street: String get() = listOfNotNull(line1.takeIf { it.isNotBlank() }, unit?.takeIf { it.isNotBlank() }).joinToString(", ")
         val area: String get() = listOfNotNull(city?.takeIf { it.isNotBlank() }, postal?.takeIf { it.isNotBlank() }).joinToString(" ")
     }
+
+    private val LOBBY = Regex("(?:^|\\s)MEET_IN_LOBBY\\s*$")
 
     @Serializable
     data class Order(

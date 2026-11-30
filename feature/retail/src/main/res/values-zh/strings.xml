@@ -575,6 +575,7 @@
     <string name="arke_drop_leave">放在门口</string>
     <string name="arke_drop_hand">送到门口当面交</string>
     <string name="arke_drop_curb">在路边交接</string>
+    <string name="arke_drop_lobby">在大堂见面交接</string>
     <string name="arke_map">地图</string>
     <string name="arke_map_scan">用送餐员的手机扫码</string>
     <string name="arke_map_open">在这里打开地图</string>
