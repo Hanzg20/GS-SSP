@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
  * 2026-11-17_arke_delivery.sql): paid orders waiting to be accepted, being prepared, ready, and
  * the store's own deliveries out with a driver (already paid online -- nothing to collect at the
  * door), and Uber Eats orders (channel UBER_EATS, docs/migrations/2026-11-17_uber_eats_orders.sql:
- * shown and printed here, accepted / readied on Uber's tablet until ubereats-action exists); the store moves them on
+ * moved on through ubereats-action, Uber first); the store moves them on
  * (online_store_step) and gives a rejected one's money back (supabase/functions/arke-pay-refund).
  * The store comes from the signed-in device, never from here. No cloud = no online orders
  * (null), never a crash.
@@ -33,15 +33,33 @@ object ArkeOrderRepository {
         val note: String? = null
     )
 
-    /** Where a delivery order goes (the customer's words; postal code normalised "K2K 1X1"). */
+    /**
+     * Where a delivery order goes (the customer's words; postal code normalised "K2K 1X1"). Uber's
+     * merchant-delivered orders use the second half: a street, or only a Google place ([place_id]).
+     */
     @Serializable
     data class Address(
         val line1: String = "",
         val unit: String? = null,
         val city: String? = null,
         val postal: String? = null,
-        val instructions: String? = null
+        val instructions: String? = null,
+        val business: String? = null,
+        /** Uber: DELIVER_TO_DOOR / LEAVE_AT_DOOR / CURBSIDE. */
+        val dropoff: String? = null,
+        val place_id: String? = null,
+        val lat: String? = null,
+        val lng: String? = null
     ) {
+        /** Google Maps on this address (the link needs some text even with a place id); null = nothing to find. */
+        val mapsUrl: String? get() {
+            val at = if (!lat.isNullOrBlank() && !lng.isNullOrBlank()) "$lat,$lng" else null
+            val words = listOf(line1, at, business).firstOrNull { !it.isNullOrBlank() }
+            if (words == null && place_id.isNullOrBlank()) return null
+            fun enc(t: String) = java.net.URLEncoder.encode(t, "UTF-8")
+            return "https://www.google.com/maps/search/?api=1&query=" + enc(words ?: "place") +
+                (place_id?.takeIf { it.isNotBlank() }?.let { "&query_place_id=" + enc(it) } ?: "")
+        }
         val street: String get() = listOfNotNull(line1.takeIf { it.isNotBlank() }, unit?.takeIf { it.isNotBlank() }).joinToString(", ")
         val area: String get() = listOfNotNull(city?.takeIf { it.isNotBlank() }, postal?.takeIf { it.isNotBlank() }).joinToString(" ")
     }
@@ -88,6 +106,10 @@ object ArkeOrderRepository {
         val cancelled_at: String? = null,
         val cancel_reason: String? = null,
         val external_type: String? = null,
+        /** Uber says the order is finished while it is still open here: staff close it. */
+        val external_done_at: String? = null,
+        /** Accepted, then cancelled by the platform, and no staff has confirmed it yet. */
+        val cancel_alert: Boolean = false,
         val handled_by: String? = null
     ) {
         /** Still the store's to handle (not picked up / delivered / rejected). */
@@ -95,6 +117,9 @@ object ArkeOrderRepository {
         val isDelivery: Boolean get() = fulfilment == OWN_DELIVERY
         /** Uber Eats: Uber collected the money; moved on through ubereats-action (Uber first), never online_store_step. */
         val isUber: Boolean get() = channel == UBER_EATS
+        val uberDone: Boolean get() = isUber && open && external_done_at != null
+        /** The store's own people take it to the customer (ours, or Uber's merchant delivery). */
+        val storeDelivers: Boolean get() = isDelivery || isUber && external_type == "DELIVERY_BY_RESTAURANT"
         val itemCount: Int get() = items.sumOf { it.quantity }
     }
 
@@ -128,6 +153,28 @@ object ArkeOrderRepository {
             SupabaseClientProvider.client.postgrest.rpc("online_store_orders").decodeAs<List<Order>>()
         } catch (e: Exception) {
             Log.w(TAG, "orders failed: ${e.message}"); null
+        }
+    }
+
+    @Serializable private data class SeenParams(val p_id: String, val p_staff_name: String?)
+
+    /** Staff know this order was cancelled: the alert stops on every terminal of the store. */
+    suspend fun cancelSeen(id: String, staffName: String?): Boolean = withContext(Dispatchers.IO) {
+        try {
+            SupabaseClientProvider.ensureAuthenticated()
+            SupabaseClientProvider.client.postgrest.rpc("online_store_cancel_seen", SeenParams(id, staffName)).decodeAs<StepResult>().success
+        } catch (e: Exception) {
+            Log.w(TAG, "cancelSeen $id failed: ${e.message}"); false
+        }
+    }
+
+    /** Whether this store can get online orders at all (Arke or Uber Eats); null when the cloud can't be reached. */
+    suspend fun takesOrders(): Boolean? = withContext(Dispatchers.IO) {
+        try {
+            SupabaseClientProvider.ensureAuthenticated()
+            SupabaseClientProvider.client.postgrest.rpc("online_store_takes_orders").decodeAs<Boolean>()
+        } catch (e: Exception) {
+            Log.w(TAG, "takesOrders failed: ${e.message}"); null
         }
     }
 

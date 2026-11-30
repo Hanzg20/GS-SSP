@@ -59,8 +59,23 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(com.goldsky.ssp.payment.UiLanguage.wrap(newBase))
     }
 
+    // An online order's notification was tapped while the POS is running: its cart stays.
+    override fun onNewIntent(intent: android.content.Intent?) {
+        super.onNewIntent(intent)
+        openOnlineIfAsked(intent)
+    }
+
+    private fun openOnlineIfAsked(intent: android.content.Intent?) {
+        val key = com.goldsky.ssp.feature.retail.arke.ArkeWatch.EXTRA_OPEN_ONLINE
+        if (intent?.getBooleanExtra(key, false) == true) {
+            intent.removeExtra(key) // once, not again when the screen is recreated
+            com.goldsky.ssp.feature.retail.arke.ArkeWatch.openRequested = true
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openOnlineIfAsked(intent)
 
         // Config and hardware/payment providers: OureaApplication.
         DeviceRepository.init(this)
@@ -112,6 +127,8 @@ class MainActivity : ComponentActivity() {
                 var staff by remember { mutableStateOf(StaffRepository.current) }
 
                 val signedIn = staff
+                // Online orders ring on the PIN screen and behind other apps too.
+                com.goldsky.ssp.feature.retail.arke.ArkeAlerts(signedIn = signedIn != null)
                 if (signedIn == null) {
                     StaffPinLockScreen(onSignedIn = { staff = it })
                 } else {
@@ -125,9 +142,8 @@ class MainActivity : ComponentActivity() {
                     // cart, so a take-out sale half rung up never lands on a table's ticket.
                     val dine: com.goldsky.ssp.feature.retail.dine.DineViewModel = viewModel()
                     val roundViewModel: RetailViewModel = viewModel(key = "dine-round")
-                    // Arke online orders: polled while the app runs, chime + banner on any screen.
+                    // Arke online orders: banners on any screen (the ringing is ArkeAlerts', above).
                     val arke: com.goldsky.ssp.feature.retail.arke.ArkeViewModel = viewModel()
-                    com.goldsky.ssp.feature.retail.arke.ArkeChime(arke)
                     var destination by remember { mutableStateOf(if (com.goldsky.ssp.feature.retail.ui.isDineIn()) OureaDestination.TABLES else OureaDestination.CHECKOUT) }
                     // A payment on a table's check (whole, by items or a share), between the split dialog and the money.
                     var checkPay by remember { mutableStateOf<com.goldsky.ssp.feature.retail.dine.CheckPay?>(null) }
@@ -266,6 +282,15 @@ class MainActivity : ComponentActivity() {
                             else -> OureaDestination.APEX
                         }
                     }
+                    // A tapped online order notification; never away from a payment under way.
+                    val openOnline = com.goldsky.ssp.feature.retail.arke.ArkeWatch.openRequested
+                    val paying = paymentStatus !is OureaPaymentUiState.Idle || confirmingPayment != null
+                    LaunchedEffect(openOnline, paying) {
+                        if (openOnline && !paying) {
+                            destination = OureaDestination.ONLINE
+                            com.goldsky.ssp.feature.retail.arke.ArkeWatch.openRequested = false
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxSize()) {
                         OureaSidebar(
                             current = destination,
@@ -277,6 +302,7 @@ class MainActivity : ComponentActivity() {
                             onlineNew = arke.newCount
                         )
                         Column(modifier = Modifier.weight(1f).background(OureaBackground)) {
+                        com.goldsky.ssp.feature.retail.arke.ArkeCancelledBanner(arke, signedIn.name)
                         if (destination != OureaDestination.ONLINE) com.goldsky.ssp.feature.retail.arke.ArkeArrivalBanner(arke) { destination = OureaDestination.ONLINE }
                         Box(modifier = Modifier.weight(1f)) {
                             when (destination) {

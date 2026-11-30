@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.goldsky.ssp.feature.retail.R
-import com.goldsky.ssp.feature.retail.dine.parseIso
 import com.goldsky.ssp.model.KitchenLine
 import com.goldsky.ssp.model.KitchenTicket
 import com.goldsky.ssp.payment.ArkeOrderRepository
@@ -15,9 +14,6 @@ import com.goldsky.ssp.payment.ArkeOrderRepository.Order
 import com.goldsky.ssp.payment.DeviceRepository
 import com.goldsky.ssp.payment.ReceiptPrinterManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,29 +25,13 @@ import kotlinx.coroutines.withContext
  * goes back to the customer's card (arke-pay-refund). Every terminal of the store sees
  * the same orders; the list refreshes every few seconds while the app runs.
  */
-/** Minutes left before a NEW order is cancelled and refunded on its own; null = no deadline. */
-fun minutesLeft(o: Order): Int? {
-    if (o.status != ArkeOrderRepository.NEW || o.isUber) return null
-    val at = parseIso(o.accept_by) ?: return null
-    return Math.ceil((at - System.currentTimeMillis()) / 60000.0).toInt()
-}
-
-const val URGENT_MIN = 5
-fun urgent(o: Order): Boolean = minutesLeft(o)?.let { it <= URGENT_MIN } == true
-
 class ArkeViewModel : ViewModel() {
 
-    var orders by mutableStateOf<List<Order>>(emptyList())
-        private set
-    /** false = the cloud couldn't be reached on the last refresh. */
-    var online by mutableStateOf(true)
-        private set
-    /** Bumped when a new paid order arrives, so the screen can chime once. */
-    var arrivals by mutableStateOf(0)
-        private set
-    /** The newest order that just came in (for a banner), until dismissed or handled. */
-    var latestArrival by mutableStateOf<Order?>(null)
-        private set
+    // The orders themselves, refreshed and rung for whatever is on screen: ArkeWatch.
+    val orders: List<Order> get() = ArkeWatch.orders
+    val online: Boolean get() = ArkeWatch.online
+    val latestArrival: Order? get() = ArkeWatch.latestArrival
+
     /** The order a step is running on. */
     var busyId by mutableStateOf<String?>(null)
         private set
@@ -60,48 +40,29 @@ class ArkeViewModel : ViewModel() {
         private set
 
     val newCount: Int get() = orders.count { it.status == ArkeOrderRepository.NEW }
-
-    /** Bumped on every refresh while a NEW order is about to be cancelled (last [URGENT_MIN] minutes): ring again. */
-    var urgentTicks by mutableStateOf(0)
-        private set
     /** The NEW order closest to being cancelled for nobody accepting it, while within the last [URGENT_MIN] minutes. */
-    val mostUrgent: Order? get() = orders.filter { urgent(it) }.minByOrNull { it.accept_by ?: "" }
+    val mostUrgent: Order? get() = orders.filter { urgent(it) }.minByOrNull { acceptDeadline(it) ?: Long.MAX_VALUE }
+    /** Accepted orders the platform cancelled that nobody has confirmed yet. */
+    val cancelled: List<Order> get() = orders.filter { it.cancel_alert }
 
-    /** Orders already seen; null until the first read (what's already there doesn't chime). */
-    private var seen: MutableSet<String>? = null
-    private var poller: Job? = null
+    /** The cancelled order being confirmed. */
+    var confirmingId by mutableStateOf<String?>(null)
+        private set
 
     fun clearMessage() { message = null }
-    fun dismissArrival() { latestArrival = null }
+    fun dismissArrival() { ArkeWatch.dismissArrival() }
 
-    fun startRefreshing() {
-        if (poller?.isActive == true) return
-        poller = viewModelScope.launch {
-            while (isActive) {
-                refreshNow()
-                delay(8000)
-            }
-        }
-    }
+    suspend fun refreshNow() { ArkeWatch.refresh() }
 
-    suspend fun refreshNow() {
-        val list = ArkeOrderRepository.orders()
-        online = list != null
-        if (list == null) return
-        val known = seen
-        if (known == null) {
-            seen = list.map { it.id }.toMutableSet()
-        } else {
-            val fresh = list.filter { it.id !in known && it.status == ArkeOrderRepository.NEW }
-            known += list.map { it.id }
-            if (fresh.isNotEmpty()) {
-                arrivals++
-                latestArrival = fresh.maxByOrNull { it.paid_at ?: "" }
-            }
+    /** Staff stopped making a cancelled order. The alert goes only once the server has it. */
+    fun confirmCancelled(context: Context, o: Order, staffName: String?) {
+        if (confirmingId != null) return
+        confirmingId = o.id
+        viewModelScope.launch {
+            if (!ArkeOrderRepository.cancelSeen(o.id, staffName)) message = context.getString(R.string.arke_step_offline)
+            refreshNow()
+            confirmingId = null
         }
-        orders = list
-        if (list.any { urgent(it) }) urgentTicks++
-        if (latestArrival?.let { a -> list.none { it.id == a.id && it.status == ArkeOrderRepository.NEW } } == true) latestArrival = null
     }
 
     private fun run(context: Context, o: Order, block: suspend () -> ArkeOrderRepository.Result, after: suspend (Order?) -> Unit = {}) {
@@ -210,9 +171,29 @@ class ArkeViewModel : ViewModel() {
     companion object {
         /** Where a delivery goes, as printed for the driver: street, area, the driver's note, the phone. */
         fun deliveryLines(o: Order): List<String>? {
+            if (o.isUber) return uberDeliveryLines(o)
             val a = o.delivery_address ?: return null
             return listOfNotNull(a.street.takeIf { it.isNotBlank() }, a.area.takeIf { it.isNotBlank() },
                 a.instructions?.takeIf { it.isNotBlank() }?.let { "* $it" }, o.customer_phone?.let { "Tel $it" })
+        }
+
+        /** Uber's merchant delivery: often only a Google place, so the ticket says where the street is. */
+        private fun uberDeliveryLines(o: Order): List<String> {
+            val a = o.delivery_address
+            fun text(t: String?) = t?.takeIf { it.isNotBlank() }
+            return listOfNotNull("STORE DELIVERS", text(a?.line1), text(a?.business), text(a?.unit)?.let { "Unit $it" },
+                when {
+                    !a?.line1.isNullOrBlank() -> null
+                    a?.mapsUrl != null -> "Street: map on Ourea"
+                    else -> "Address: check Uber Eats"
+                },
+                when (a?.dropoff) {
+                    "LEAVE_AT_DOOR" -> "Leave at the door"
+                    "DELIVER_TO_DOOR" -> "Hand over at the door"
+                    "CURBSIDE" -> "Meet at the curb"
+                    else -> null
+                },
+                text(a?.instructions)?.let { "* $it" }, o.customer_phone?.let { "Tel $it" })
         }
 
         /** The kitchen's copy of an online order: its number, the customer's name, dishes, note (+ the address for a delivery). */
@@ -224,7 +205,7 @@ class ArkeViewModel : ViewModel() {
             staffName = staffName,
             onlineCode = o.pickup_code ?: "A?",
             customer = o.customer_name.takeIf { it.isNotBlank() },
-            deliveryTo = if (o.isDelivery) deliveryLines(o) else null,
+            deliveryTo = if (o.storeDelivers) deliveryLines(o) else null,
             platform = if (o.isUber) "UBER EATS" else null,
             scheduledFor = o.scheduled_for?.let { com.goldsky.ssp.feature.retail.dine.parseIso(it) }
                 ?.let { java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(it)) }

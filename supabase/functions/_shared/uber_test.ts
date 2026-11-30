@@ -1,7 +1,7 @@
 // deno test --allow-env --allow-net supabase/functions/_shared/uber_test.ts
 // Uber's order (v1 and v2 shapes from developer.uber.com) -> ours; the webhook signature.
 
-import { allergyOf, cents, signatureOk, toOurOrder } from "./uber.ts";
+import { allergyOf, cents, deliverTo, signatureOk, toOurOrder } from "./uber.ts";
 
 function eq(a: unknown, b: unknown, what: string) {
   const x = JSON.stringify(a), y = JSON.stringify(b);
@@ -15,6 +15,16 @@ Deno.test("money: v2 amount_e5, v1 formatted / minor units, bare number", () => 
   eq(cents({ amount: 12.99 }), 1299, "major float");
   eq(cents({ gross: { amount_e5: 500000 } }), 500, "gross");
   eq(cents(null), null, "none");
+});
+
+Deno.test("merchant delivery: where to, street or Google place; other orders none", () => {
+  const eater = (location: unknown) => ({ delivery: { type: "LEAVE_AT_DOOR", notes: " Side door ", location } });
+  eq(deliverTo({ type: "DELIVERY_BY_RESTAURANT", eater: eater({ type: "GOOGLE_PLACE", google_place_id: "ChIJ1", business_name: "Tower", unit_number: "" }) }),
+    { business: "Tower", instructions: "Side door", dropoff: "LEAVE_AT_DOOR", place_id: "ChIJ1" }, "place");
+  eq(deliverTo({ type: "DELIVERY_BY_RESTAURANT", eater: eater({ type: "STREET_ADDRESS", street_address: "1 Main St", unit_number: 5, latitude: 45.1, longitude: -75.2 }) }),
+    { line1: "1 Main St", unit: "5", instructions: "Side door", dropoff: "LEAVE_AT_DOOR", lat: "45.1", lng: "-75.2" }, "street");
+  eq(deliverTo({ type: "DELIVERY_BY_UBER", eater: eater({ street_address: "1 Main St" }) }), null, "Uber's courier");
+  eq(deliverTo({ type: "DELIVERY_BY_RESTAURANT", eater: {} }), null, "nothing sent");
 });
 
 Deno.test("v1 order", () => {

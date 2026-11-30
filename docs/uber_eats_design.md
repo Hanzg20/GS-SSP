@@ -53,6 +53,19 @@
      - 开放给商家：Uber 开通权限、真授权测过以后，把 `platform_settings` 的 `uber_connect_live` 设成 `true`。地址可用 `UBER_REDIRECT_URI`、`UBER_AUTHORIZE_URL` 改（Uber 文档里授权域名有 auth.uber.com 和 login.uber.com 两种写法，沙盒没写；`sandbox-login.uber.com/oauth/v2/authorize` 实测会跳到 Uber 登录页）。
      - 已测：数据库规则（回滚事务里）、未登录 / 只带公开密钥 401、线上回调页的"取消授权"和假授权码、刷新状态（三家测试店都是 ACTIVE）、授权按钮能打开 Uber 登录页。**没测：登录授权、回调地址和权限 Uber 认不认、换令牌、门店列表、激活、断开、真的 store.* 通知。**
      - 2026-11-29 读三家测试店的 `pos_data`：`allowed_customer_requests.allow_single_use_items_requests = false`（顾客可能选不了餐具）、`webhooks_config.schedule_order_webhooks.is_enabled = false`（预约单通知没开）。这几个字段公开文档没写，要问 Uber 怎么开。
+   - **统一测试（2026-11-29 晚，沙盒真单，平板 TB375FC）：**
+     - 8F64C（Test2，商家配送）：2 秒入单，接单选 30 分钟，接单后从 Ourea 取消，Uber 变成 CANCELED。
+     - 46305（Test1，Uber 配送）：接单选 15 分钟。接单后顾客没有取消入口，我们直接调 Uber 取消接口（等于店家取消）：约 1 秒收到 `orders.cancel`，自动改成 CANCELLED。通知里没写是谁取消、为什么取消。
+     - 92694（Test3，自取，7 种 8 份，带选项）：菜品、选项、金额、税都和 Uber 一致；接单选 10 分钟；Ready → Picked up 正常（那时 Uber 已经是 FINISHED）。
+     - `pickup_time` 三单都生效（Uber 的 `estimated_ready_for_pickup_at` 和我们的 `ready_by` 差 2 秒），可以往后也可以往前调。没看服务器日志，按时间推断没有走"去掉时间再试"。
+     - 92694 超时约 65 分钟时 Uber 还是 ACCEPTED；00:21 到 00:38 之间变成 FINISHED，**没有任何通知**。我们没有通知过 Uber 完成，原因没确认。
+     - Ourea 开着时新订单会响。后台没测。
+     - **没测成：** 顾客自己取消（这个账号没有入口，超时后也没有）、餐具和备注（下单页没有）、过敏、预约单、退款是否到账。
+   - **测试后的修复（2026-11-30，迁移 `2026-11-30_uber_eats_live_fixes.sql`；服务器已上线，Ourea 已编译、单元测试通过，还没装到平板上测）：**
+     1. 后台提醒：查单和响铃从界面移到 `ArkeWatch`（Compose 在后台不更新，PIN 锁屏时也没有提示音），`ArkeAlertService`（前台服务，specialUse，保持 CPU 唤醒）让它在后台继续运行，只给有线上订单的店开（`online_store_takes_orders`）。看不到 Ourea 时另发系统通知，点开进线上订单，付款中不跳走。Uber 新单按收到后 11 分钟算，最后 5 分钟响警报（只在终端算，不改 `online.accept_by`）。启动时还没接的订单也会响。强行停止应用后收不到。
+     2. 取消提醒：接过的订单被平台取消，所有终端每 8 秒响一次，顶部红条"停止制作"，点"知道了"才停（`cancel_seen_at`，最多 12 小时）。我们自己拒单时，如果 Uber 的取消通知先到，仍然记成店家拒单。
+     3. 商家配送（`DELIVERY_BY_RESTAURANT`）：`eater.delivery` 存进 `delivery_address`，订单卡和厨房小票显示地址 / 建筑名、单元、送达方式、备注。Uber 常常只给 Google 地点编号，所以卡片上有地图按钮和二维码。只对新订单有效。配送状态接口（`eats.store.orders.restaurantdelivery.status`，started / arriving / delivered）还没接，要先申请权限。**平板上测过之前，不要给商家配送的店开通。**
+     4. 定时核对：`ubereats-orders` 由 pg_cron `uber-orders` 叫醒，没处理完的 Uber 单每 5 分钟（没接的每 2 分钟，最多 3 天）问一次 Uber。Uber 取消 / 拒绝 → CANCELLED；Uber 完成 → `external_done_at`，订单卡提示，由店员点"结束订单"，不自动改成已取餐；其他情况和读不到都不改。
 
 ## 要老板办的事
 

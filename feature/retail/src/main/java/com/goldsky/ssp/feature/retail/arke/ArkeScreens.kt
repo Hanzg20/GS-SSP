@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,30 +43,68 @@ private val Green = Color(0xFF059669)
 private val Purple = Color(0xFF7C3AED)
 
 /**
- * Chimes once per new paid online order, wherever the terminal is (call it once at the top of
- * the app's content), and keeps the list fresh.
+ * Online order alerts for the whole app; call it once at the very top, above the PIN screen too.
+ * The watching and ringing is [ArkeWatch]'s; this says whether staff can see Ourea, and for a store
+ * that takes online orders keeps [ArkeAlertService] running and asks to show notifications.
  */
 @Composable
-fun ArkeChime(vm: ArkeViewModel) {
+fun ArkeAlerts(signedIn: Boolean) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { vm.startRefreshing() }
-    LaunchedEffect(vm.arrivals) {
-        if (vm.arrivals > 0) {
-            try {
-                android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 100)
-                    .startTone(android.media.ToneGenerator.TONE_PROP_PROMPT, 900)
-            } catch (_: Exception) { /* no tone on this device: the banner still shows */ }
-            com.goldsky.ssp.common.FeedbackManager.vibrate(context, 500)
+    val app = context.applicationContext
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val prefs = remember { app.getSharedPreferences("arke_watch", android.content.Context.MODE_PRIVATE) }
+    var takes by remember { mutableStateOf(prefs.getBoolean("takes_orders", false)) }
+    SideEffect { ArkeWatch.signedIn = signedIn }
+    DisposableEffect(owner) {
+        // Set right here, not through Compose, which doesn't update while Ourea is in the background.
+        val watcher = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> { ArkeWatch.started = true; if (takes) ArkeAlertService.start(app) }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> ArkeWatch.started = false
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(watcher)
+        onDispose { owner.lifecycle.removeObserver(watcher); ArkeWatch.started = false }
+    }
+    LaunchedEffect(Unit) {
+        ArkeWatch.start(app)
+        while (true) {
+            // Not reachable: as it was last time.
+            val now = ArkeOrderRepository.takesOrders()
+            if (now != null) {
+                takes = now
+                prefs.edit().putBoolean("takes_orders", now).apply()
+                if (!now) ArkeAlertService.stop(app) else if (ArkeWatch.started) ArkeAlertService.start(app)
+            }
+            kotlinx.coroutines.delay(if (now == null) 30_000L else 600_000L)
         }
     }
-    // An order about to be cancelled for nobody accepting it: louder, on every refresh, until someone acts.
-    LaunchedEffect(vm.urgentTicks) {
-        if (vm.urgentTicks > 0) {
-            try {
-                android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 100)
-                    .startTone(android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1500)
-            } catch (_: Exception) { /* no tone: the red banner still shows */ }
-            com.goldsky.ssp.common.FeedbackManager.vibrate(context, 800)
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(takes, signedIn) {
+        if (takes && signedIn && android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            ask.launch("android.permission.POST_NOTIFICATIONS")
+    }
+}
+
+/** "8F64C was cancelled, stop making it": on every screen, until staff say they know. */
+@Composable
+fun ArkeCancelledBanner(vm: ArkeViewModel, staffName: String?) {
+    val context = LocalContext.current
+    vm.cancelled.take(3).forEach { o ->
+        Surface(color = Color(0xFFDC2626), modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Cancel, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.arke_cancel_alert, o.pickup_code ?: ""), fontWeight = FontWeight.Black, fontSize = 20.sp,
+                    color = Color.White, modifier = Modifier.weight(1f))
+                Button(onClick = { vm.confirmCancelled(context, o, staffName) }, enabled = vm.confirmingId == null,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFFDC2626))) {
+                    Text(stringResource(R.string.arke_cancel_seen), fontWeight = FontWeight.Black, fontSize = 17.sp)
+                }
+            }
         }
     }
 }
@@ -160,6 +199,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
         OnPaper { Row(lanes, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Lane(stringResource(R.string.arke_col_new), Gold, by[ArkeOrderRepository.NEW].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = if (o.isUber) ({ vm.reprint(context, o, staffName) }) else null) {
+                    if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     Button(onClick = { accepting = o }, enabled = vm.busyId == null, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black),
                         modifier = Modifier.weight(1f)) { Text(stringResource(R.string.arke_accept), fontWeight = FontWeight.Black) }
                     OutlinedButton(onClick = { rejecting = o }, enabled = vm.busyId == null) { Text(stringResource(R.string.arke_reject)) }
@@ -167,6 +207,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
             }
             Lane(stringResource(R.string.arke_col_preparing), Sky, by[ArkeOrderRepository.ACCEPTED].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }) {
+                    if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     Button(onClick = { vm.ready(context, o, staffName) }, enabled = vm.busyId == null,
                         colors = ButtonDefaults.buttonColors(containerColor = Sky), modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.arke_ready), fontWeight = FontWeight.Black)
@@ -176,6 +217,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
             }
             Lane(stringResource(R.string.arke_col_ready), Green, by[ArkeOrderRepository.READY].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }) {
+                    if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     if (o.isDelivery) {
                         Button(onClick = { vm.out(context, o, staffName) }, enabled = vm.busyId == null,
                             colors = ButtonDefaults.buttonColors(containerColor = Sky), modifier = Modifier.weight(1f)) {
@@ -324,6 +366,68 @@ private fun Lane(title: String, color: Color, orders: List<Order>, modifier: Mod
     }
 }
 
+/** Uber already finished this order: the only thing left is closing it here. */
+@Composable
+private fun RowScope.CloseFinished(vm: ArkeViewModel, o: Order, staffName: String?) {
+    val context = LocalContext.current
+    Button(onClick = { vm.pickedUp(context, o, staffName) }, enabled = vm.busyId == null,
+        colors = ButtonDefaults.buttonColors(containerColor = Green), modifier = Modifier.weight(1f)) {
+        Text(stringResource(R.string.arke_uber_close), fontWeight = FontWeight.Black)
+    }
+}
+
+/** Where the store's driver takes an Uber order; often only a Google place, so the map is how to find the street. */
+@Composable
+private fun UberDeliverTo(a: ArkeOrderRepository.Address?) {
+    var map by remember { mutableStateOf(false) }
+    val url = a?.mapsUrl
+    Surface(color = Color(0xFFF3E8FF), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.DeliveryDining, null, tint = Purple, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.arke_store_delivers), color = Purple, fontWeight = FontWeight.Black)
+                listOf(a?.line1, a?.business).filter { !it.isNullOrBlank() }.forEach { Text(it!!, fontWeight = FontWeight.Bold) }
+                a?.unit?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.arke_unit, it), fontWeight = FontWeight.Bold) }
+                if (url == null) Text(stringResource(R.string.arke_no_address), color = Color(0xFFDC2626), fontWeight = FontWeight.Black)
+                when (a?.dropoff) {
+                    "LEAVE_AT_DOOR" -> R.string.arke_drop_leave
+                    "DELIVER_TO_DOOR" -> R.string.arke_drop_hand
+                    "CURBSIDE" -> R.string.arke_drop_curb
+                    else -> null
+                }?.let { Text(stringResource(it), fontSize = 13.sp) }
+                a?.instructions?.takeIf { it.isNotBlank() }?.let { Text("* $it", fontSize = 13.sp, color = Color.DarkGray) }
+            }
+            if (url != null) Button(onClick = { map = true }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+                Icon(Icons.Default.Place, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.arke_map), fontWeight = FontWeight.Black)
+            }
+        }
+    }
+    if (map && url != null) MapDialog(url) { map = false }
+}
+
+/** The map as a QR code for the driver's phone, or opened on this terminal. */
+@Composable
+private fun MapDialog(url: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val qr = remember(url) { com.goldsky.ssp.common.QrUtils.generateQrCode(url, 600, 600) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.arke_map_scan), fontWeight = FontWeight.Black, fontSize = 20.sp)
+                if (qr != null) androidx.compose.foundation.Image(qr.asImageBitmap(), null, modifier = Modifier.padding(12.dp).size(280.dp))
+                Button(onClick = {
+                    try {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) { /* nothing on this terminal opens it: the QR code is there */ }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text(stringResource(R.string.arke_map_open), fontWeight = FontWeight.Black) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.arke_cancel)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
     val hurry = urgent(o)
@@ -378,6 +482,12 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 Text(stringResource(if (o.isDelivery) R.string.arke_arrive_by else R.string.arke_ready_by, dayClock(o.ready_by)),
                     color = Gold, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
             }
+            if (o.uberDone) {
+                Surface(color = Color(0xFFD1FAE5), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Text(stringResource(R.string.arke_uber_done), color = Color(0xFF065F46), fontWeight = FontWeight.Black, modifier = Modifier.padding(8.dp))
+                }
+            }
+            if (o.isUber && o.storeDelivers) UberDeliverTo(o.delivery_address)
             o.delivery_address?.takeIf { o.isDelivery }?.let { a ->
                 Surface(color = Color(0xFFF3E8FF), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     Row(Modifier.padding(8.dp)) {

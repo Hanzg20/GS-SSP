@@ -200,7 +200,35 @@ export function allergyOf(x: Any): string | null {
 const joined = (...parts: (string | null | undefined)[]): string | null =>
   parts.map((p) => (typeof p === "string" ? p.trim() : "")).filter(Boolean).join(" | ") || null;
 
+/** Where the store's own driver takes a DELIVERY_BY_RESTAURANT order, from Uber's eater.delivery. */
+export interface DeliverTo {
+  line1?: string; unit?: string; business?: string; instructions?: string; dropoff?: string;
+  place_id?: string; lat?: string; lng?: string;
+}
+
+/**
+ * eater.delivery (merchant delivery only): location is a STREET_ADDRESS (street_address, latitude, longitude)
+ * or a GOOGLE_PLACE (google_place_id, no street); unit_number, business_name, title and notes when given.
+ */
+export function deliverTo(o: Any): DeliverTo | null {
+  if (String(o?.type ?? "").toUpperCase() !== "DELIVERY_BY_RESTAURANT") return null;
+  const d = o?.eater?.delivery;
+  if (!d || typeof d !== "object") return null;
+  const l = d.location ?? {};
+  const all: Record<keyof DeliverTo, unknown> = {
+    line1: l.street_address || l.title, unit: l.unit_number, business: l.business_name, instructions: d.notes,
+    dropoff: d.type, place_id: l.google_place_id, lat: l.latitude, lng: l.longitude,
+  };
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(all)) {
+    const text = typeof v === "string" || typeof v === "number" ? String(v).trim() : "";
+    if (text) out[k] = text;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export interface OurOrder {
+  delivery: DeliverTo | null;
   id: string; display_id: string | null; type: string | null; customer_name: string | null; customer_phone: string | null;
   note: string | null; placed_at: string | null; subtotal_cents: number; tax_cents: number;
   items: { product_id: string | null; name: string; options: string[]; quantity: number; unit_price_cents: number; note: string | null }[];
@@ -241,6 +269,7 @@ export function toOurOrder(body: Any): OurOrder | null {
     id: o.id,
     display_id: o.display_id ?? null,
     type: o.type ?? o.fulfillment_type ?? null,
+    delivery: deliverTo(o),
     customer_name: name,
     customer_phone: phone,
     note: joined(
