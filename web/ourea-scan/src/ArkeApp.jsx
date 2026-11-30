@@ -464,6 +464,19 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
     })
   }, [state, session]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Nuvei's form can end on an error, or say nothing, while Nuvei tells our server the card was approved (its
+  // notification): the order is then paid and at the store. Only our server's word counts; Nuvei isn't asked here.
+  useEffect(() => {
+    if (!order || !['paying', 'failed', 'pending'].includes(state)) return
+    let gone = false
+    const id = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return
+      const { data } = await supabase.rpc('online_order_status', { p_token: order.token })
+      if (!gone && data?.paid_at) { gone = true; onPaid(order.token, data.pickup_code) }
+    }, 4000)
+    return () => { gone = true; clearInterval(id) }
+  }, [state, order]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const close = () => {
     if (state === 'paying' && session) callPay({ action: 'cancel', token: session.token, id: session.id })
     onClose()
