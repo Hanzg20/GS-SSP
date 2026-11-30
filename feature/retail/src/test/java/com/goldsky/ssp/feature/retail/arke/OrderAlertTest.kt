@@ -22,6 +22,14 @@ class OrderAlertTest {
         assertEquals(OrderAlert.URGENT, alertOf(uber, t0 + 12 * min))
     }
 
+    @Test fun `a new order chimes at once, then about every half minute while it waits`() {
+        assertTrue(chimeDue(fresh = true, waiting = true, sinceLast = 1_000))
+        assertFalse(chimeDue(fresh = false, waiting = true, sinceLast = 24_000))
+        assertTrue(chimeDue(fresh = false, waiting = true, sinceLast = 32_000))
+        assertTrue(chimeDue(fresh = false, waiting = true, sinceLast = null))
+        assertFalse(chimeDue(fresh = false, waiting = false, sinceLast = null))
+    }
+
     @Test fun `accepted is quiet, also when Uber finished it`() {
         val accepted = uber.copy(status = ArkeOrderRepository.ACCEPTED)
         assertNull(alertOf(accepted, t0 + 12 * min))

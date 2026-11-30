@@ -3,9 +3,11 @@ package com.goldsky.ssp.feature.retail.arke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -250,8 +252,9 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
         if (done.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.arke_done_today), fontWeight = FontWeight.Bold, color = screenMuted)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                done.take(8).forEach { o ->
+            // Scrolls sideways: a full row used to squeeze the last one. What Uber wasn't told comes first, so it is seen.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                done.sortedByDescending { it.uber_not_told }.take(8).forEach { o ->
                     val label = when (o.status) {
                         ArkeOrderRepository.REJECTED -> if (o.auto_rejected) R.string.arke_status_auto_rejected else R.string.arke_status_rejected
                         ArkeOrderRepository.DELIVERED -> R.string.arke_status_delivered

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,12 +60,20 @@ fun alertOf(o: Order, now: Long = System.currentTimeMillis()): OrderAlert? = whe
     else -> null
 }
 
+/** Between two chimes while a new order still waits (checked on each refresh, so about every 32 s). */
+const val CHIME_AGAIN_MS = 28_000L
+
+/** Whether to chime now: an order just came in, or one still waits [sinceLast] ms after the last chime (null = none yet). */
+fun chimeDue(fresh: Boolean, waiting: Boolean, sinceLast: Long?): Boolean =
+    fresh || waiting && (sinceLast == null || sinceLast >= CHIME_AGAIN_MS)
+
 /**
  * Watches the store's online orders for the whole app, and rings. Deliberately not tied to the
  * screen: Compose stops updating once Ourea is behind another app, and the chime used to live
  * there (2026-11-30: no sound in the background or on the PIN screen). [ArkeAlertService] keeps
  * the app alive meanwhile.
- *  * a new order: one chime;
+ *  * a new order: a chime of [CHIME_BEEPS] beeps, again every half minute until it is answered (2026-11-30: the one
+ *    beep there was lasts 0.3 s, and was missed on the PIN screen);
  *  * a new order about to be cancelled, and an accepted one the platform cancelled (until staff
  *    confirm it): the alarm on every refresh;
  *  * while staff can't see Ourea, also a notification per order (tap = the online orders screen).
@@ -73,6 +82,7 @@ fun alertOf(o: Order, now: Long = System.currentTimeMillis()): OrderAlert? = whe
 object ArkeWatch {
     private const val TAG = "ArkeWatch"
     private const val REFRESH_MS = 8000L
+    private const val CHIME_BEEPS = 4
     const val CHANNEL_WATCH = "online_orders_watch"
     private const val CHANNEL_ALERT = "online_orders_alert"
     private const val NOTE_TAG = "online_order"
@@ -100,6 +110,8 @@ object ArkeWatch {
 
     /** NEW orders already chimed for. Empty at start: an order still waiting then chimes too. */
     private val chimed = mutableSetOf<String>()
+    /** When the last chime or alarm rang (elapsedRealtime); null = not yet. */
+    private var rangAt: Long? = null
     /** Order id -> what its notification says now. */
     private val notified = mutableMapOf<String, OrderAlert>()
 
@@ -131,23 +143,28 @@ object ArkeWatch {
         if (fresh.isNotEmpty()) latestArrival = fresh.maxByOrNull { it.paid_at ?: "" }
         if (latestArrival?.let { a -> now.none { it.id == a.id && it.status == ArkeOrderRepository.NEW } } == true) latestArrival = null
         app?.let { ctx ->
+            val clock = SystemClock.elapsedRealtime()
             if (alerts.any { it.second != OrderAlert.NEW }) {
+                rangAt = clock
                 ring(AudioManager.STREAM_ALARM, ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1500)
                 FeedbackManager.vibrate(ctx, 800)
-            } else if (fresh.isNotEmpty()) {
-                ring(AudioManager.STREAM_NOTIFICATION, ToneGenerator.TONE_PROP_PROMPT, 900)
+            } else if (chimeDue(fresh.isNotEmpty(), alerts.isNotEmpty(), rangAt?.let { clock - it })) {
+                rangAt = clock
+                // The tone itself ends after 0.3 s whatever the length asked for, so it is played again.
+                ring(AudioManager.STREAM_NOTIFICATION, ToneGenerator.TONE_PROP_PROMPT, 600, CHIME_BEEPS)
                 FeedbackManager.vibrate(ctx, 500)
             }
             showNotifications(ctx, alerts)
         }
     }
 
-    private fun ring(stream: Int, tone: Int, ms: Int) {
+    private fun ring(stream: Int, tone: Int, ms: Int, times: Int = 1) {
         try {
             val t = ToneGenerator(stream, 100)
-            t.startTone(tone, ms)
-            // Released, or ringing every few seconds uses up the device's audio tracks.
-            scope.launch { delay(ms + 300L); t.release() }
+            scope.launch {
+                // Released whatever happens, or ringing every few seconds uses up the device's audio tracks.
+                try { repeat(times) { t.startTone(tone, ms); delay(ms.toLong()) }; delay(300) } finally { t.release() }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "no tone: ${e.message}") // the banner and the notification still show
         }
