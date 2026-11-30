@@ -101,6 +101,9 @@ Deno.serve(async (req: Request) => {
   const { data: o } = await db.rpc("online_uber_step_get", { p_org: org, p_id: id });
   if (!o?.external_id) return json({ success: false, message: "order_not_found" });
 
+  // Uber only counts an order as taken once accepted: Ready can't stand in for that.
+  if (step === "READY" && o.status === "NEW") return json({ success: false, message: "order_new" });
+
   // Uber first, for the steps Uber has to know.
   let call: { action: string; body: unknown } | null = null;
   if (step === "ACCEPT" && o.status === "NEW") {
