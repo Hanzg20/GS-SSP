@@ -44,7 +44,15 @@
      - 暂停 / 恢复：Ourea 线上订单右上角显示 Uber 现在的状态（每次都问 Uber，问不到就显示"状态未知"），点开可暂停 30 / 60 / 120 分钟或恢复，店里关联的所有 Uber 门店一起改；全部被 Uber 接受才算成功，谁点的记在 `online.uber_status_log`。路径是 `/v1/eats/store/{id}/status`（`stores` 那个 404）。改状态要 `eats.store.status.write`，单独申请、单独缓存令牌（`uber_tokens.env = 'sandbox:status'`），没有这个权限也不影响收单。**沙盒应用本来就有这个权限**（以前没申请而已）。模拟器 Ourea 实测：三家测试店暂停 → 读回 Paused，恢复 → 读回 Open。到点自动恢复也测过（2026-11-29）：暂停 30 分钟到 14:31:36，14:30 查还是 `OFFLINE` + `PAUSED_BY_RESTAURANT` + `paused_until`，14:32 起三家都是 `ONLINE`，没有人点恢复，Ourea 按钮自己变回 Open。当时 "paused until" 提示还留在页面上，已改成所有店恢复后自动收起（实测：从 Ourea 外恢复后提示消失）。
      - 备餐时间：在读过的 Uber 文档里没找到改门店备餐时间的接口（门店详情只能读 `avg_prep_time`）；接单时把店员选的分钟数作为 `pickup_time`（Unix 秒）传过去，Uber 回 400 就不带它再接一次。**等真单验证。**
      - 过敏原：`special_requests` / `customer_request` 下任何 `allerg*` 字段都写成 `ALLERGY: …`，放在菜品 / 整单备注最前面（订单卡片红字，厨房单照印），读不懂的也提示去看 Uber，不会丢；备注上限放宽（菜品 1000、整单 1500）。要餐具（`packaging.disposable_items.should_include`）写成 "Include cutlery"。字段位置来自文档摘要，只有单元测试，**等带过敏的测试单验证**（POS 门店默认关闭过敏备注，要 Uber 开）。
-   - 5b 商家授权接入（`eats.pos_provisioning`，OAuth 授权码 + `pos_data`，`store.provisioned` / `store.deprovisioned`）：还没做。
+   - **5b 商家授权接入（2026-11-29 已做、已上线，只对系统管理员开放；真授权还没测）**（迁移 `2026-11-29_uber_eats_connect.sql`，Edge Function `ubereats-connect`，`_shared/uber-connect.ts`，Cael 线上点单 → Uber Eats 和 `/uber/callback`）：
+     - 流程：Cael 点"用 Uber 账号授权接入" → 商家在 Uber 登录授权（`eats.pos_provisioning`）→ 回到 `https://cael.si-sky.com/uber/callback` → 服务器换商家令牌、读门店列表 → 选门店（默认都不勾）→ 先关联再 `POST pos_data`（`is_order_manager: true`、`integrator_store_id` = 我们的门店 id）→ 用我们自己的令牌读 `pos_data`，Uber 说是才算接入。Uber 明确拒绝（4xx）就撤掉这次新建的关联；超时 / 5xx 先留着等确认（CONNECTING）。
+     - 安全：`state` 一次性、15 分钟、只存哈希，只有发起的 Cael 用户能继续（防止把自己的授权链接发给别的商家，把人家的店接到自己名下）；每一步都重新查权限（`catalog.manage`）；只能接入 Uber 列给这个商家的门店；商家令牌只在服务器（`online.uber_connects`），最多 30 分钟，完成或取消就删，pg_cron 每 5 分钟清理，不到浏览器。门店由别的系统接单时，要单独确认替换。接入 / 断开记在 `audit_logs`。
+     - 状态（`uber_stores.integration`）：CONNECTING 等确认 / PENDING 要先推菜单 / ACTIVE 我们接单 / NOT_MANAGER 别的系统接单 / OFF 未接入，空 = 手动关联、还没查过。只按读到的 `pos_data` 改。`store.provisioned` / `store.deprovisioned` 的内容没有公开文档，webhook 只从里面找我们认识的门店号，再去问 Uber。OFF / CONNECTING 的门店不推菜单，也不出现在 Ourea 的暂停按钮里。
+     - 断开：`PATCH pos_data {integration_enabled: false}`（可以再授权接回来）；还有没处理完的 Uber 单就不让断。还接入着的门店不能直接"取消关联"（否则 Uber 照样派单，没人看见）。
+     - Cael 在 Supabase 登录组件之前先取走并清掉回调参数（`src/lib/uberReturn.ts`）：它会把 Uber 的 `error_description` 当成自己的登录错误。
+     - 开放给商家：Uber 开通权限、真授权测过以后，把 `platform_settings` 的 `uber_connect_live` 设成 `true`。地址可用 `UBER_REDIRECT_URI`、`UBER_AUTHORIZE_URL` 改（Uber 文档里授权域名有 auth.uber.com 和 login.uber.com 两种写法，沙盒没写；`sandbox-login.uber.com/oauth/v2/authorize` 实测会跳到 Uber 登录页）。
+     - 已测：数据库规则（回滚事务里）、未登录 / 只带公开密钥 401、线上回调页的"取消授权"和假授权码、刷新状态（三家测试店都是 ACTIVE）、授权按钮能打开 Uber 登录页。**没测：登录授权、回调地址和权限 Uber 认不认、换令牌、门店列表、激活、断开、真的 store.* 通知。**
+     - 2026-11-29 读三家测试店的 `pos_data`：`allowed_customer_requests.allow_single_use_items_requests = false`（顾客可能选不了餐具）、`webhooks_config.schedule_order_webhooks.is_enabled = false`（预约单通知没开）。这几个字段公开文档没写，要问 Uber 怎么开。
 
 ## 要老板办的事
 

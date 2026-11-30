@@ -9,6 +9,7 @@
 //  * everything else answers 200 with an empty body, as Uber asks.
 // An event for an Uber store no sys admin linked (Cael) is logged, not taken in.
 
+import { eventStoreIds, syncIntegration } from "../_shared/uber-connect.ts";
 import { orderUrls, serviceClient, signatureCheck, toOurOrder, uberToken } from "../_shared/uber.ts";
 
 const ok = () => new Response(null, { status: 200 });
@@ -38,10 +39,20 @@ Deno.serve(async (req: Request) => {
   const type = String(ev?.event_type ?? "");
   const eventId = String(ev?.event_id ?? "");
   const orderId = String(ev?.meta?.resource_id ?? "");
-  const storeId = String(ev?.meta?.user_id ?? ev?.store_id ?? "").toLowerCase();
+  let storeId = String(ev?.meta?.user_id ?? ev?.store_id ?? "").toLowerCase();
   if (!type || !eventId) return new Response("bad_event", { status: 400 });
 
   const db = serviceClient();
+  // Our app was given / lost a store: which field says so isn't published, so any id in it that we know.
+  const integration = type === "store.provisioned" || type === "store.deprovisioned";
+  let known: string[] = [];
+  if (integration) {
+    const candidates = eventStoreIds(ev);
+    const { data: links, error: el } = await db.rpc("online_uber_links_of", { p_ids: candidates });
+    if (el) { console.error("[ubereats-webhook] links_of:", el.message); return new Response("db", { status: 500 }); }
+    known = candidates.filter((id) => links?.[id]);
+    storeId = known[0] ?? candidates[0] ?? storeId;
+  }
   const { data: inn, error } = await db.rpc("online_uber_event_in", {
     p_event_id: eventId, p_type: type, p_resource_id: orderId || null, p_store_id: storeId || null, p_body: ev,
   });
@@ -89,6 +100,26 @@ Deno.serve(async (req: Request) => {
     const reason = ev?.meta?.reason ?? ev?.reason ?? (type === "orders.failure" ? "Uber: order failed" : "Uber: cancelled");
     const { error: e3 } = await db.rpc("online_uber_order_cancel", { p_event_id: eventId, p_order_id: orderId, p_reason: String(reason) });
     if (e3) { console.error("[ubereats-webhook] cancel:", e3.message); return new Response("db", { status: 500 }); }
+    return ok();
+  }
+
+  if (integration) {
+    // Uber's pos_data decides, not the event. No clear answer = left for Uber's retry.
+    if (!known.length) { await done("unknown_store"); return ok(); }
+    const states: string[] = [];
+    for (const id of known) {
+      const r = await syncIntegration(db, id);
+      if (r.integration) { states.push(r.integration); continue; }
+      // Refused right after Uber said the store is gone: that is the answer.
+      if (type === "store.deprovisioned" && (r.http === 403 || r.http === 404)) {
+        const { error: e4 } = await db.rpc("online_uber_integration_set", { p_uber_store_id: id, p_integration: "OFF" });
+        if (!e4) { states.push("OFF"); continue; }
+        console.error("[ubereats-webhook] integration_set:", e4.message);
+      }
+      await done(`fetch_failed:pos_data ${r.http}`);
+      return new Response("fetch_failed", { status: 500 });
+    }
+    await done(`integration:${states.join(",")}`);
     return ok();
   }
 
