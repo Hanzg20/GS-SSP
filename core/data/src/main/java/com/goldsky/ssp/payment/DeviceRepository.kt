@@ -17,6 +17,9 @@ private data class VerticalParams(val p_vertical: String)
 private data class VerticalResult(val success: Boolean, val changed: Boolean? = null, val message: String? = null)
 
 @Serializable
+private data class RegisteredSn(val sn: String)
+
+@Serializable
 data class DeviceRegistration(
     val sn: String,
     val app_version: String,
@@ -406,11 +409,22 @@ object DeviceRepository {
             authenticateDevice()
 
             val registration = DeviceRegistration(sn, appVersion, service_units = serviceUnits)
-            retryWithBackoff(times = 3) {
-                SupabaseClientProvider.client.postgrest["devices"].upsert(registration, onConflict = "sn")
+            // An upsert must be able to read the row it writes, and since 2026-10-13
+            // (devices_rls_lockdown) a session only reads the row it is linked to: a brand-new
+            // device was refused and never got registered. New = plain insert (nothing read back).
+            val registered = retryWithBackoff(times = 3) {
+                val table = SupabaseClientProvider.client.postgrest["devices"]
+                val linked = table.select(io.github.jan.supabase.postgrest.query.Columns.raw("sn")) { filter { eq("sn", sn) } }
+                    .decodeList<RegisteredSn>().isNotEmpty()
+                if (linked) { table.upsert(registration, onConflict = "sn"); true }
+                else try { table.insert(registration); true } catch (e: Exception) {
+                    // Already there, not linked to this session (yet): sync_device_identity decides.
+                    if (e.message?.contains("duplicate key") == true) false else throw e
+                }
             }
-            Log.i(TAG, "Device $sn registered successfully.")
-            true
+            if (registered) Log.i(TAG, "Device $sn registered successfully.")
+            else Log.w(TAG, "Device $sn is already registered; this session isn't linked to it yet.")
+            registered
         } catch (e: Exception) {
             Log.e(TAG, "Registration error after retries: ${e.message}")
             false

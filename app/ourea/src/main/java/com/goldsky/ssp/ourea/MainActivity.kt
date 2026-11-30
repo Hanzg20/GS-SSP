@@ -72,11 +72,19 @@ class MainActivity : ComponentActivity() {
         DeliveryOrderRepository.init(this)
         RetailRepository.init(this)
 
-        val deviceSn = try {
-            HardwareFactory.getHardwareProvider(DeviceRepository.getPersistedHardwareVendor()).getSerialNumber(this)
+        val vendor = DeviceRepository.getPersistedHardwareVendor()
+        val readSn = try {
+            HardwareFactory.getHardwareProvider(vendor).getSerialNumber(this)
         } catch (e: Exception) {
             "MOCK_SN_${System.currentTimeMillis()}"
         }
+        // A tablet without its card reader has no SN of its own: DeviceSn.
+        val deviceSn = com.goldsky.ssp.payment.DeviceSn.resolve(
+            readSn, DeviceRepository.getPersistedDeviceSn(), DeviceRepository.getPersistedDeviceSecret() != null,
+            externalReader = vendor == "IDTECH",
+            ownId = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+                ?: java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        )
         DeviceRepository.persistDeviceSn(deviceSn)
         // Heartbeat (now, on every reconnect, and every 15 min), offline
         // replay, daily batch close -- Ourea scheduled none of these before. No ad screen.
