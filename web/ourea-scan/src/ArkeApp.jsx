@@ -31,7 +31,9 @@ import { isEmail, savedEmail, saveEmail, loadNuvei, mountNuvei, TipPicker, tipCe
  */
 
 const callPay = (body) => callFunction('arke-pay', body, { raw: true })
-const ACTIVE = ['AWAITING_PAYMENT', 'NEW', 'ACCEPTED', 'READY']
+const ACTIVE = ['AWAITING_PAYMENT', 'NEW', 'ACCEPTED', 'READY', 'OUT_FOR_DELIVERY']
+/** Can still change: under way, or cancelled with the refund not done yet. */
+const changing = (o) => ACTIVE.includes(o.status) || (o.status === 'REJECTED' && !['VOIDED', 'REFUNDED'].includes(o.refund))
 
 /** The orders this device placed (status links), newest first. */
 const myOrders = {
@@ -646,7 +648,7 @@ function OrderPage({ token }) {
   }, [token])
   useEffect(() => { read() }, [read])
   useEffect(() => {
-    if (!o || !ACTIVE.includes(o.status)) return
+    if (!o || !changing(o)) return
     const id = setInterval(() => { if (document.visibilityState === 'visible') read() }, 8000)
     return () => clearInterval(id)
   }, [o, read])
