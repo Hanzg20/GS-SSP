@@ -69,6 +69,13 @@ class OrderAlertTest {
         assertNull(ArkeViewModel.ticketOf(o.copy(external_type = "DELIVERY_BY_UBER"), null).deliveryTo)
     }
 
+    @Test fun `for Uber the minutes are when it is ready, for our own delivery when it arrives`() {
+        val own = Order(id = "5", status = "NEW", fulfilment = ArkeOrderRepository.OWN_DELIVERY)
+        assertTrue(own.promisesArrival)
+        assertFalse(own.copy(channel = ArkeOrderRepository.UBER_EATS).promisesArrival)
+        assertTrue(own.copy(channel = ArkeOrderRepository.UBER_EATS).isDelivery)
+    }
+
     @Test fun `our own delivery's ticket is unchanged`() {
         val o = Order(id = "4", status = "NEW", fulfilment = ArkeOrderRepository.OWN_DELIVERY, customer_phone = "613",
             delivery_address = Address(line1 = "1 Main St", unit = "5", city = "Ottawa", postal = "K2K 1X1", instructions = "Side door"))

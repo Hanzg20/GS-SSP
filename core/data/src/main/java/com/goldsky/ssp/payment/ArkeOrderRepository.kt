@@ -110,6 +110,8 @@ object ArkeOrderRepository {
         val external_done_at: String? = null,
         /** Accepted, then cancelled by the platform, and no staff has confirmed it yet. */
         val cancel_alert: Boolean = false,
+        /** Uber merchant delivery: Uber hasn't taken the latest delivery status (out / delivered). */
+        val uber_not_told: Boolean = false,
         val handled_by: String? = null
     ) {
         /** Still the store's to handle (not picked up / delivered / rejected). */
@@ -117,6 +119,8 @@ object ArkeOrderRepository {
         val isDelivery: Boolean get() = fulfilment == OWN_DELIVERY
         /** Uber Eats: Uber collected the money; moved on through ubereats-action (Uber first), never online_store_step. */
         val isUber: Boolean get() = channel == UBER_EATS
+        /** Our own deliveries promise when it arrives; for Uber the minutes are always when it is ready. */
+        val promisesArrival: Boolean get() = isDelivery && !isUber
         val uberDone: Boolean get() = isUber && open && external_done_at != null
         /** The store's own people take it to the customer (ours, or Uber's merchant delivery). */
         val storeDelivers: Boolean get() = isDelivery || isUber && external_type == "DELIVERY_BY_RESTAURANT"

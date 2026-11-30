@@ -3,7 +3,10 @@
 //   ACCEPT  (NEW)                  -> POST /v1/eats/orders/{id}/accept_pos_order   (pickup_time = the minutes staff picked)
 //   REJECT  (NEW)                  -> POST /v1/eats/orders/{id}/deny_pos_order   (Uber cancels and refunds the eater)
 //   REJECT  (ACCEPTED / READY)     -> POST /v1/eats/orders/{id}/cancel
-//   READY, PICKED_UP, OUT, DELIVERED, BACK -> ours only (the courier / eater follow Uber's own app)
+//     (no pickup_time for a scheduled order: ours would be minutes from now, not its booked time)
+//   READY, PICKED_UP, BACK -> ours only (the courier / eater follow Uber's own app)
+//   OUT, DELIVERED  -> OURS FIRST, then Uber's delivery status in the background (merchant delivery only,
+//     _shared/uber-delivery.ts): the driver has left whether or not Uber answers
 // then online_uber_step_apply (docs/migrations/2026-11-20_uber_eats_actions.sql) -- the same steps as Arke's.
 // Uber's money: nothing to refund on our side, ever.
 //
@@ -14,6 +17,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { corsHeaders } from "../_shared/cors.ts";
 import { UBER_API, uberToken } from "../_shared/uber.ts";
+import { pushDeliveryStatuses } from "../_shared/uber-delivery.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -102,7 +106,7 @@ Deno.serve(async (req: Request) => {
   if (step === "ACCEPT" && o.status === "NEW") {
     // pickup_time: when it will be ready (Unix seconds), so Uber times the courier -- the same minutes as our ready_by.
     const ready = Math.floor(Date.now() / 1000) + Math.max(1, Math.min(minutes ?? 20, 240)) * 60;
-    call = { action: "accept_pos_order", body: { reason: "accepted", pickup_time: ready } };
+    call = { action: "accept_pos_order", body: o.scheduled ? { reason: "accepted" } : { reason: "accepted", pickup_time: ready } };
   }
   else if (step === "REJECT" && !reason) return json({ success: false, message: "reason_required" });
   else if (step === "REJECT" && o.status === "NEW") call = { action: "deny_pos_order", body: { reason: { explanation: reason, code: denyCode(reason) } } };
@@ -112,7 +116,7 @@ Deno.serve(async (req: Request) => {
     const token = await uberToken(db);
     if (!token) return json({ success: false, message: "uber_no_token" });
     let r = await uberPost(token, o.external_id, call.action, call.body);
-    if (r.http === 400 && call.action === "accept_pos_order") {
+    if (r.http === 400 && call.action === "accept_pos_order" && !o.scheduled) {
       // Not accepted. If the ready time is what Uber refused, the order still has to be taken.
       console.error(`[ubereats-action] accept ${o.code ?? o.external_id} with pickup_time refused, trying without: ${r.text}`);
       r = await uberPost(token, o.external_id, call.action, { reason: "accepted" });
@@ -127,6 +131,13 @@ Deno.serve(async (req: Request) => {
   if (error) {
     console.error(`[ubereats-action] ${step} ${id}: Uber said yes but we could not record it: ${error.message}`);
     return json({ success: false, message: "uber_done_not_recorded" }, 500);
+  }
+  // Told now, after our answer to the terminal; what Uber doesn't take now, ubereats-orders sends again.
+  if (res?.success && (step === "OUT" || step === "DELIVERED")) {
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime;
+    const push = pushDeliveryStatuses(db);
+    if (rt?.waitUntil) rt.waitUntil(push); else await push;
   }
   return json(res);
 });

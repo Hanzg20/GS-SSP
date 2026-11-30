@@ -12,6 +12,8 @@ export const UBER_API = UBER_ENV === "production" ? "https://api.uber.com" : "ht
 export const UBER_SCOPE = "eats.order eats.store";
 /** Pausing / resuming a store: its own token, so an app without this scope still takes orders. */
 export const UBER_STATUS_SCOPE = "eats.store.status.write";
+/** Merchant delivery: "started" / "delivered". Its own token for the same reason. */
+export const UBER_DELIVERY_SCOPE = "eats.store.orders.restaurantdelivery.status";
 
 export function serviceClient(): SupabaseClient {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -36,8 +38,9 @@ export async function freshToken(db: SupabaseClient | null, scope = UBER_SCOPE):
     return { http: res.status, error: String(data.error ?? text.slice(0, 300)), error_description: data.error_description as string | undefined };
   }
   const r: TokenResult = { token: data.access_token, scope: data.scope as string, expires_in: Number(data.expires_in ?? 0) };
-  // Only these two exact scopes are shared, each under its own key: a narrower test token must not replace one.
-  const key = scope === UBER_SCOPE ? UBER_ENV : scope === UBER_STATUS_SCOPE ? `${UBER_ENV}:status` : null;
+  // Only these exact scopes are shared, each under its own key: a narrower test token must not replace one.
+  const key = scope === UBER_SCOPE ? UBER_ENV : scope === UBER_STATUS_SCOPE ? `${UBER_ENV}:status`
+    : scope === UBER_DELIVERY_SCOPE ? `${UBER_ENV}:delivery` : null;
   if (db && key) {
     const { error } = await db.rpc("online_uber_token_save", { p_env: key, p_token: r.token, p_scope: r.scope ?? scope, p_expires_in: r.expires_in });
     if (error) console.error("[uber] token not cached:", error.message);
@@ -54,14 +57,18 @@ export async function uberToken(db: SupabaseClient): Promise<string | null> {
   return r.token ?? null;
 }
 
-/** The token for changing a store's status; the error is Uber's ("invalid_scope" = the app wasn't given the scope). */
-export async function uberStatusToken(db: SupabaseClient): Promise<TokenResult> {
-  const { data } = await db.rpc("online_uber_token", { p_env: `${UBER_ENV}:status` });
+/** A token for one extra scope; the error is Uber's ("invalid_scope" = the app wasn't given the scope). */
+async function scopedToken(db: SupabaseClient, name: "status" | "delivery"): Promise<TokenResult> {
+  const { data } = await db.rpc("online_uber_token", { p_env: `${UBER_ENV}:${name}` });
   if (data?.access_token) return { token: data.access_token as string };
-  const r = await freshToken(db, UBER_STATUS_SCOPE);
-  if (!r.token) console.error(`[uber] no status token: ${r.http ?? ""} ${r.error} ${r.error_description ?? ""}`);
+  const r = await freshToken(db, name === "status" ? UBER_STATUS_SCOPE : UBER_DELIVERY_SCOPE);
+  if (!r.token) console.error(`[uber] no ${name} token: ${r.http ?? ""} ${r.error} ${r.error_description ?? ""}`);
   return r;
 }
+/** For changing a store's status (pause / resume). */
+export const uberStatusToken = (db: SupabaseClient) => scopedToken(db, "status");
+/** For telling Uber how the store's own delivery is going. */
+export const uberDeliveryToken = (db: SupabaseClient) => scopedToken(db, "delivery");
 
 /** X-Uber-Signature: HMAC-SHA256 of the raw body, lowercase hex. Constant-time compare. */
 function same(a: string, b: string): boolean {

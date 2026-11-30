@@ -564,6 +564,8 @@
     <string name="arke_accept_left">Accept within %1$d min or it is cancelled and refunded</string>
     <string name="arke_urgent_banner">%1$s is waiting! Cancelled and refunded in %2$d min unless accepted</string>
     <string name="arke_status_cancelled">Cancelled</string>
+    <string name="arke_uber_not_told">Uber isn\'t updated yet. Update it in Uber Eats</string>
+    <string name="arke_cancel_alert_out">%1$s was cancelled on the way. Call the driver</string>
     <string name="arke_cancel_alert">%1$s was cancelled. Stop making it</string>
     <string name="arke_cancel_seen">Got it</string>
     <string name="arke_uber_done">Finished on Uber. Check it has gone out, then close it</string>

@@ -166,7 +166,7 @@ object ArkeWatch {
             val title = text.getString(when (alert) {
                 OrderAlert.NEW -> R.string.arke_new_banner
                 OrderAlert.URGENT -> R.string.arke_notify_urgent
-                OrderAlert.CANCELLED -> R.string.arke_cancel_alert
+                OrderAlert.CANCELLED -> if (o.out_at != null) R.string.arke_cancel_alert_out else R.string.arke_cancel_alert
             }, o.pickup_code ?: "")
             val note = NotificationCompat.Builder(ctx, CHANNEL_ALERT)
                 .setSmallIcon(android.R.drawable.stat_notify_more)

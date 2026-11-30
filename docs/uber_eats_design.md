@@ -66,6 +66,14 @@
      2. 取消提醒：接过的订单被平台取消，所有终端每 8 秒响一次，顶部红条"停止制作"，点"知道了"才停（`cancel_seen_at`，最多 12 小时）。我们自己拒单时，如果 Uber 的取消通知先到，仍然记成店家拒单。
      3. 商家配送（`DELIVERY_BY_RESTAURANT`）：`eater.delivery` 存进 `delivery_address`，订单卡和厨房小票显示地址 / 建筑名、单元、送达方式、备注。Uber 常常只给 Google 地点编号，所以卡片上有地图按钮和二维码。只对新订单有效。配送状态接口（`eats.store.orders.restaurantdelivery.status`，started / arriving / delivered）还没接，要先申请权限。**平板上测过之前，不要给商家配送的店开通。**
      4. 定时核对：`ubereats-orders` 由 pg_cron `uber-orders` 叫醒，没处理完的 Uber 单每 5 分钟（没接的每 2 分钟，最多 3 天）问一次 Uber。Uber 取消 / 拒绝 → CANCELLED；Uber 完成 → `external_done_at`，订单卡提示，由店员点"结束订单"，不自动改成已取餐；其他情况和读不到都不改。
+     - 89a1b78 已在 2026-11-30 01:20 装到平板：后台服务在跑、通知权限已开、在桌面时约 9 秒查一次单。**响铃、通知、锁屏、取消提醒、地图还没用真单测（老板让测试先放下）。**
+   - **商家自己配送的流程和状态（2026-11-30，迁移 `2026-11-30_uber_eats_delivery_status.sql`；服务器和 Cael 已上线，Ourea 已编译、没装到平板；真单没测）：**
+     - 新的 `DELIVERY_BY_RESTAURANT` 订单改成 `OWN_DELIVERY`（以前是 THIRD_PARTY），在线上订单和配送页走"出发 → 已送达 / 带回"。Uber 没给地址也照收，卡片提示去 Uber 看。接单选的分钟数仍然是"做好"时间，不是"送到"时间。
+     - 出发 → `started`，送达 → `delivered`（`POST /v1/eats/orders/{id}/restaurantdelivery/status`，权限 `eats.store.orders.restaurantdelivery.status`，单独申请和缓存令牌 `:delivery`）。`arriving` 不发（没有对应的操作，文档不要求每种都发）。带回再出发不重复发 started。
+     - **先改我们的，再告诉 Uber**（和接单 / 拒单相反）：送餐员已经出发，不能因为 Uber 没答应就卡住。`ubereats-action` 马上发，没成功的由 `ubereats-orders` 重试（1、2、3…最多 30 分钟一次，6 小时内）；除 401 / 403 / 408 / 429 以外的 4xx 算明确拒绝，不再发。没告诉成功时卡片、配送页和"今天已完成"显示"Uber 还没更新，请到 Uber Eats 更新"。**沙盒应用有没有这个权限还不知道。**
+     - 配送中的订单也会和 Uber 核对，也能被 Uber 取消（提示"在配送途中被取消，请联系送餐员"）。Uber 已完成的配送单点"结束订单"记为已送达。
+   - **预约单（2026-11-30，只有安全提醒）：** `orders.scheduled.notification` 来的单，备注最后加 "SCHEDULED: check the time on Uber Eats"（过敏仍在最前），接单时不传 `pickup_time`。读过的公开文档没写哪个字段是预约时间，也没写两种通知会不会都发、接单期限怎么算；测试店没开预约单通知。Ourea 仍按收到后 11 分钟倒计时。完整功能等 Uber 回复。
+   - **没做：Ready 告诉 Uber。** 读过的公开文档没有出餐接口的路径（猜的两个页面 404；零售指南提到 OrderReady，没说餐厅能不能用）。不猜接口，等 Uber 回复。
 
 ## 要老板办的事
 

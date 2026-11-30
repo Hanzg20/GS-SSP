@@ -98,7 +98,7 @@ fun ArkeCancelledBanner(vm: ArkeViewModel, staffName: String?) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Cancel, null, tint = Color.White, modifier = Modifier.size(30.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.arke_cancel_alert, o.pickup_code ?: ""), fontWeight = FontWeight.Black, fontSize = 20.sp,
+                Text(stringResource(if (o.out_at != null) R.string.arke_cancel_alert_out else R.string.arke_cancel_alert, o.pickup_code ?: ""), fontWeight = FontWeight.Black, fontSize = 20.sp,
                     color = Color.White, modifier = Modifier.weight(1f))
                 Button(onClick = { vm.confirmCancelled(context, o, staffName) }, enabled = vm.confirmingId == null,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFFDC2626))) {
@@ -236,6 +236,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
             if (vm.orders.any { it.isDelivery }) {
                 Lane(stringResource(R.string.arke_col_out), Purple, by[ArkeOrderRepository.OUT_FOR_DELIVERY].orEmpty(), Modifier.weight(1f)) { o ->
                     OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }) {
+                        if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                         Button(onClick = { vm.delivered(context, o, staffName) }, enabled = vm.busyId == null,
                             colors = ButtonDefaults.buttonColors(containerColor = Green), modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.arke_delivered), fontWeight = FontWeight.Black)
@@ -258,7 +259,8 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
                         else -> R.string.arke_status_picked_up
                     }
                     AssistChip(onClick = {}, label = {
-                        Text(color = screenText, text = "${o.pickup_code ?: ""} ${o.customer_name} · " + stringResource(label))
+                        Text(color = screenText, text = "${o.pickup_code ?: ""} ${o.customer_name} · " + stringResource(label) +
+                            if (o.uber_not_told) " · " + stringResource(R.string.arke_uber_not_told) else "")
                     })
                 }
             }
@@ -376,12 +378,19 @@ private fun RowScope.CloseFinished(vm: ArkeViewModel, o: Order, staffName: Strin
     }
 }
 
+/** Uber hasn't taken the delivery status: the eater doesn't see it unless staff update it there. */
+@Composable
+internal fun UberNotTold() {
+    Text(stringResource(R.string.arke_uber_not_told), color = Color(0xFFB45309), fontWeight = FontWeight.Black, fontSize = 14.sp,
+        modifier = Modifier.padding(top = 4.dp))
+}
+
 /** Where the store's driver takes an Uber order; often only a Google place, so the map is how to find the street. */
 @Composable
-private fun UberDeliverTo(a: ArkeOrderRepository.Address?) {
+internal fun UberDeliverTo(a: ArkeOrderRepository.Address?) {
     var map by remember { mutableStateOf(false) }
     val url = a?.mapsUrl
-    Surface(color = Color(0xFFF3E8FF), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+    Surface(color = Color(0xFFF3E8FF), contentColor = Color(0xFF0F172A), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.DeliveryDining, null, tint = Purple, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(6.dp))
@@ -404,7 +413,7 @@ private fun UberDeliverTo(a: ArkeOrderRepository.Address?) {
             }
         }
     }
-    if (map && url != null) MapDialog(url) { map = false }
+    if (map && url != null) OnPaper { MapDialog(url) { map = false } }
 }
 
 /** The map as a QR code for the driver's phone, or opened on this terminal. */
@@ -478,8 +487,8 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 Text(stringResource(R.string.arke_accept_left, m.coerceAtLeast(0)), color = if (hurry) Color(0xFFDC2626) else Color.Gray,
                     fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
-            if (o.ready_by != null && (o.status == ArkeOrderRepository.ACCEPTED || o.isDelivery && o.open && o.status != ArkeOrderRepository.NEW)) {
-                Text(stringResource(if (o.isDelivery) R.string.arke_arrive_by else R.string.arke_ready_by, dayClock(o.ready_by)),
+            if (o.ready_by != null && (o.status == ArkeOrderRepository.ACCEPTED || o.promisesArrival && o.open && o.status != ArkeOrderRepository.NEW)) {
+                Text(stringResource(if (o.promisesArrival) R.string.arke_arrive_by else R.string.arke_ready_by, dayClock(o.ready_by)),
                     color = Gold, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
             }
             if (o.uberDone) {
@@ -488,7 +497,7 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 }
             }
             if (o.isUber && o.storeDelivers) UberDeliverTo(o.delivery_address)
-            o.delivery_address?.takeIf { o.isDelivery }?.let { a ->
+            o.delivery_address?.takeIf { o.isDelivery && !o.isUber }?.let { a ->
                 Surface(color = Color(0xFFF3E8FF), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     Row(Modifier.padding(8.dp)) {
                         Icon(Icons.Default.Place, null, tint = Purple, modifier = Modifier.size(18.dp))
@@ -500,6 +509,9 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                         }
                     }
                 }
+            }
+            if (o.isDelivery) {
+                if (o.uber_not_told) UberNotTold()
                 if (o.status == ArkeOrderRepository.OUT_FOR_DELIVERY && !o.out_by.isNullOrBlank()) {
                     Text(stringResource(R.string.arke_out_by, o.out_by!!), color = Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
@@ -556,10 +568,10 @@ private fun AcceptDialog(o: Order, onDismiss: () -> Unit, onAccept: (Int) -> Uni
                     Spacer(Modifier.height(14.dp))
                     Text(stringResource(R.string.arke_need_longer), color = Color.Gray, fontWeight = FontWeight.Bold)
                 } else {
-                    Text(stringResource(if (o.isDelivery) R.string.arke_deliver_in else R.string.arke_ready_in), fontWeight = FontWeight.Bold)
+                    Text(stringResource(if (o.promisesArrival) R.string.arke_deliver_in else R.string.arke_ready_in), fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(12.dp))
-                val choices = if (o.isDelivery) listOf(listOf(30, 45, 60), listOf(75, 90, 120)) else listOf(listOf(10, 15, 20), listOf(30, 45, 60))
+                val choices = if (o.promisesArrival) listOf(listOf(30, 45, 60), listOf(75, 90, 120)) else listOf(listOf(10, 15, 20), listOf(30, 45, 60))
                 choices.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                         row.forEach { m ->

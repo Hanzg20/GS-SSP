@@ -402,13 +402,19 @@ private fun OnlineCard(o: ArkeOrderRepository.Order, busy: Boolean, onOut: () ->
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 o.delivery_attempts > 0 -> Text(stringResource(R.string.retail_delivery_tried, o.delivery_attempts) + (o.last_attempt_note?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-                o.ready_by != null -> Text(stringResource(R.string.arke_arrive_by, clock(o.ready_by) ?: ""), style = MaterialTheme.typography.labelMedium,
+                o.ready_by != null -> Text(stringResource(if (o.promisesArrival) R.string.arke_arrive_by else R.string.arke_ready_by, clock(o.ready_by) ?: ""), style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
             }
             Spacer(Modifier.height(6.dp))
             Text(o.customer_name, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            a?.instructions?.takeIf { it.isNotBlank() }?.let { Text("* $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            if (o.isUber) {
+                // Often only a Google place: its own box, with the map.
+                com.goldsky.ssp.feature.retail.arke.UberDeliverTo(a)
+                if (o.uber_not_told) com.goldsky.ssp.feature.retail.arke.UberNotTold()
+            } else {
+                if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                a?.instructions?.takeIf { it.isNotBlank() }?.let { Text("* $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            }
             Text(o.items.joinToString(", ") { "${it.quantity}× ${it.name}" }, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -416,7 +422,7 @@ private fun OnlineCard(o: ArkeOrderRepository.Order, busy: Boolean, onOut: () ->
                     AssistChip(onClick = { open(context, "tel:" + phone.filter { it.isDigit() || it == '+' }, android.content.Intent.ACTION_DIAL) },
                         label = { Text(stringResource(R.string.retail_delivery_call)) }, leadingIcon = { Icon(Icons.Default.Call, null) })
                 }
-                if (where.isNotBlank()) AssistChip(onClick = { open(context, "geo:0,0?q=" + android.net.Uri.encode(where)) },
+                if (where.isNotBlank() && !o.isUber) AssistChip(onClick = { open(context, "geo:0,0?q=" + android.net.Uri.encode(where)) },
                     label = { Text(stringResource(R.string.retail_delivery_map)) }, leadingIcon = { Icon(Icons.Default.Place, null) })
             }
             Spacer(Modifier.height(10.dp))

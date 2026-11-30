@@ -1,6 +1,7 @@
 // deno test --allow-env --allow-net supabase/functions/_shared/uber_test.ts
 // Uber's order (v1 and v2 shapes from developer.uber.com) -> ours; the webhook signature.
 
+import { refusedForGood } from "./uber-delivery.ts";
 import { allergyOf, cents, deliverTo, signatureOk, toOurOrder } from "./uber.ts";
 
 function eq(a: unknown, b: unknown, what: string) {
@@ -91,6 +92,11 @@ Deno.test("allergy: first in the note, any shape, never dropped; cutlery", () =>
   eq(order(true).items[0].note, `${want} | less oil`, "dish note");
   eq(order(true).note, `${want} | ring twice | Include cutlery`, "order note");
   eq(order(false).note, `${want} | ring twice`, "no cutlery asked");
+});
+
+Deno.test("delivery status: only a clear refusal stops the retries", () => {
+  for (const http of [400, 404, 409, 422]) eq(refusedForGood(http), true, String(http));
+  for (const http of [0, 204, 401, 403, 408, 429, 500, 503]) eq(refusedForGood(http), false, String(http));
 });
 
 Deno.test("not an order", () => {

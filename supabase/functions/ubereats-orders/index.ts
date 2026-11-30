@@ -2,11 +2,13 @@
 // an order without telling us, and a cancel webhook can get lost; either left the order open on Ourea.
 // For each order the database hands out (online_uber_orders_claim): read it from Uber, and pass Uber's
 // current_state to online_uber_order_state, which decides. No clear answer = nothing changes; asked again later.
+// First the delivery statuses Uber hasn't taken yet (_shared/uber-delivery.ts).
 //
 // Woken by pg_cron (online.uber_orders_kick) only when something is due. verify_jwt off and no secret on
 // purpose, like ubereats-menu: a call from anyone else only does what is due anyway.
 
 import { orderUrls, serviceClient, uberToken } from "../_shared/uber.ts";
+import { pushDeliveryStatuses } from "../_shared/uber-delivery.ts";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 
@@ -32,10 +34,11 @@ async function stateOf(token: string, orderId: string): Promise<{ state?: string
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const db = serviceClient();
+  const told = await pushDeliveryStatuses(db);
   const { data, error } = await db.rpc("online_uber_orders_claim");
   if (error) { console.error("[ubereats-orders] claim:", error.message); return json({ error: "db" }, 500); }
   const orders = (data ?? []) as { id: string; external_id: string; external_code: string | null }[];
-  if (!orders.length) return json({ checked: 0 });
+  if (!orders.length) return json({ told, checked: 0 });
   const token = await uberToken(db);
   if (!token) { console.error("[ubereats-orders] no Uber token"); return json({ error: "no_token" }, 500); }
 
@@ -48,5 +51,5 @@ Deno.serve(async (req: Request) => {
     if (did !== "none") { changed++; console.log(`[ubereats-orders] ${o.external_code}: Uber says ${r.state} -> ${did}`); }
   };
   for (let i = 0; i < orders.length; i += 5) await Promise.all(orders.slice(i, i + 5).map(check));
-  return json({ checked: orders.length, changed });
+  return json({ told, checked: orders.length, changed });
 });

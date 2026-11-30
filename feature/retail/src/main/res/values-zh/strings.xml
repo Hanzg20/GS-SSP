@@ -563,6 +563,8 @@
     <string name="arke_accept_left">%1$d 分钟内不接单，会自动取消并退款</string>
     <string name="arke_urgent_banner">%1$s 还没人接，%2$d 分钟后自动取消退款，快接单！</string>
     <string name="arke_status_cancelled">已取消</string>
+    <string name="arke_uber_not_told">Uber 还没更新，请到 Uber Eats 更新</string>
+    <string name="arke_cancel_alert_out">%1$s 在配送途中被取消，请联系送餐员</string>
     <string name="arke_cancel_alert">%1$s 已取消，停止制作</string>
     <string name="arke_cancel_seen">知道了</string>
     <string name="arke_uber_done">Uber 已显示完成。确认餐已送出或取走，再结束订单</string>
