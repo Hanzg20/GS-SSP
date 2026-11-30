@@ -78,8 +78,10 @@ async function confirm(supabase: Supabase, token: string, id: string): Promise<R
   const p = await rpc(supabase, "online_pay_get", { p_id: id, p_token: token, p_claim_status_check: true });
   if (!p) return json({ error: "not_found" }, 404);
   if (p.status === "PAID") return json({ status: "PAID" });
-    if (p.status === "FAILED") return json({ status: "FAILED" });   // a late DMN can still settle it
-  if (!p.claimed) return json({ status: "PENDING" });
+  // FAILED alone is not final: the decline may be an earlier card in the same Nuvei form, with the next one approved.
+  // "Not charged" is said only once Nuvei's own status says so, or when there never was a Nuvei session to pay in.
+  if (p.status === "FAILED" && (p.declined_at || !p.session_token)) return json({ status: "FAILED" });
+  if (!p.claimed) return json({ status: "PENDING" });   // the one check is used up: the DMN has the last word
 
   const account = await loadAccount(supabase, p.acquirer_account_id);
   if (!account) return json({ status: "PENDING" });
@@ -99,8 +101,9 @@ async function confirm(supabase: Supabase, token: string, id: string): Promise<R
     return json({ status: "REVIEW" });
   }
   if (outcome.kind === "declined") {
-    await rpc(supabase, "online_pay_fail", { p_id: id, p_reason: outcome.reason });
-    return json({ status: "FAILED" });
+    // An approved DMN may have settled it while we asked: that wins.
+    const now = await rpc(supabase, "online_pay_declined", { p_id: id, p_reason: outcome.reason });
+    return json({ status: now === "FAILED" || now === "PAID" ? now : "PENDING" });
   }
   console.warn(`[arke-pay] status of ${id} not known yet: ${outcome.reason}`);
   return json({ status: "PENDING" });
