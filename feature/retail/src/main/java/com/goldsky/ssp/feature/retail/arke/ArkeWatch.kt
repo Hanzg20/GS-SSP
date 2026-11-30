@@ -151,7 +151,9 @@ object ArkeWatch {
             } else if (chimeDue(fresh.isNotEmpty(), alerts.isNotEmpty(), rangAt?.let { clock - it })) {
                 rangAt = clock
                 // The tone itself ends after 0.3 s whatever the length asked for, so it is played again.
-                ring(AudioManager.STREAM_NOTIFICATION, ToneGenerator.TONE_PROP_PROMPT, 600, CHIME_BEEPS)
+                // On the alarm volume too: one volume for every order sound, about 4 dB louder at the same setting on the
+                // Lenovo tablet (2026-11-30, "too quiet"), and a tablet set to silent still chimes.
+                ring(AudioManager.STREAM_ALARM, ToneGenerator.TONE_PROP_PROMPT, 600, CHIME_BEEPS)
                 FeedbackManager.vibrate(ctx, 500)
             }
             showNotifications(ctx, alerts)
