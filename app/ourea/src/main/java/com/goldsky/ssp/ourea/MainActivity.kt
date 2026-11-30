@@ -92,7 +92,9 @@ class MainActivity : ComponentActivity() {
         CoroutineScope(Dispatchers.IO).launch {
             SupabaseClientProvider.ensureAuthenticated()
             DeviceRepository.registerDevice(deviceSn, BuildConfig.VERSION_NAME)
-            DeviceRepository.syncDeviceIdentity(deviceSn)
+            val identity = DeviceRepository.syncDeviceIdentity(deviceSn)
+            // A new device's row starts as WASH (devices.vertical_type): say what this one is.
+            if (identity != null) DeviceRepository.reportVertical("RETAIL")
             // Keep the customer display the way Settings says (it also remembers on its own).
             paymentProvider.showEyeRotation(DeviceRepository.getEyeRotation())
             // Expenses saved offline go up; this terminal's reminders get their notifications back.

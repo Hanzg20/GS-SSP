@@ -99,6 +99,23 @@ fun ArkeArrivalBanner(vm: ArkeViewModel, onOpen: () -> Unit) {
 }
 
 /**
+ * The lanes, cards and dialogs here are white paper in both themes, so what's on them uses the
+ * light theme's colours: the dark theme's are made for navy (cyan on white, near-black on blue).
+ * A white tint keeps raised cards white (the theme's transparent one turns them grey).
+ */
+@Composable
+private fun OnPaper(content: @Composable () -> Unit) {
+    val typography = MaterialTheme.typography
+    val shapes = MaterialTheme.shapes
+    com.goldsky.ssp.ui.theme.GoldSkyTheme(dark = false) {
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surfaceTint = Color.White), shapes = shapes, typography = typography) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+        }
+    }
+}
+
+/**
  * The store's online orders: new (accept / can't make it), preparing (ready), ready (picked up -- or,
  * for a delivery, out with a driver), out for delivery (delivered / couldn't deliver), and today's done.
  * The out-for-delivery lane shows only when the store has delivery orders.
@@ -129,17 +146,18 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
                 UberStatusButton(vm) { uberOpen = true }
             }
         }
-        vm.message?.let { msg ->
+        vm.message?.let { msg -> OnPaper {
             Surface(color = Color(0xFFFFF7E6), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(msg, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = { vm.clearMessage() }) { Icon(Icons.Default.Close, null) }
                 }
             }
-        }
+        } }
         Spacer(Modifier.height(12.dp))
         val by = vm.orders.groupBy { it.status }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val lanes = Modifier.weight(1f)
+        OnPaper { Row(lanes, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Lane(stringResource(R.string.arke_col_new), Gold, by[ArkeOrderRepository.NEW].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = if (o.isUber) ({ vm.reprint(context, o, staffName) }) else null) {
                     Button(onClick = { accepting = o }, enabled = vm.busyId == null, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black),
@@ -184,7 +202,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
                     }
                 }
             }
-        }
+        } }
         val done = vm.orders.filter { !it.open }
         if (done.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
@@ -205,6 +223,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
         }
     }
 
+    OnPaper {
     accepting?.let { o ->
         AcceptDialog(o, onDismiss = { accepting = null }) { minutes -> accepting = null; vm.accept(context, o, minutes, staffName) }
     }
@@ -214,6 +233,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
     }
     rejecting?.let { o ->
         RejectDialog(o, onDismiss = { rejecting = null }) { reason -> rejecting = null; vm.reject(context, o, reason, staffName) }
+    }
     }
 }
 
