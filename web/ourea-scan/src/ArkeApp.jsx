@@ -39,6 +39,31 @@ const changing = (o) => ACTIVE.includes(o.status) || (o.status === 'REJECTED' &&
 const myOrders = {
   list() { return store.get('arke_orders') || [] },
   add(o) { store.set('arke_orders', [o, ...myOrders.list().filter((x) => x.token !== o.token)].slice(0, 10)) },
+  /** Its number, for an order this device placed (paid through Nuvei's notification, the phone may not have been told). */
+  setCode(token, code) {
+    const all = myOrders.list()
+    if (code && all.some((x) => x.token === token && x.code !== code)) store.set('arke_orders', all.map((x) => (x.token === token ? { ...x, code } : x)))
+  },
+}
+const DAY_MS = 24 * 3600 * 1000
+
+/** On an order's page: this device's other orders of the last day, so a second order doesn't hide the first. */
+function OtherOrders({ token }) {
+  const others = myOrders.list().filter((o) => o.token !== token && o.code && Date.now() - new Date(o.at) < DAY_MS)
+  if (others.length === 0) return null
+  return (
+    <div className="max-w-5xl mx-auto px-4 pt-3">
+      <p className="text-sm font-black text-ink-soft mb-2 flex items-center gap-1"><ClipboardList className="w-4 h-4" />{AK.myOrders}</p>
+      <div className="flex flex-wrap gap-2">
+        {others.map((o) => (
+          <a key={o.token} href={`?o=${o.token}`} className="px-4 py-2 rounded-2xl bg-white border border-slate-200 flex items-center gap-2">
+            <span className="font-black text-ink">{o.code}</span>
+            <span className="text-xs text-ink-mute">{o.store} · {new Date(o.at).toLocaleTimeString(LANG, { hour: 'numeric', minute: '2-digit' })}</span>
+          </a>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 /** Put a past order's dishes into this store's cart next time its page opens (see StorePage). */
@@ -656,6 +681,7 @@ function OrderPage({ token }) {
   const read = useCallback(async () => {
     const { data, error } = await supabase.rpc('online_order_status', { p_token: token })
     if (error) { setOffline(true); return }
+    if (data) myOrders.setCode(token, data.pickup_code)
     setOffline(false); setO(data)
     if (data) document.title = `${data.store.name} · ${data.pickup_code || AK.myOrder}`
   }, [token])
@@ -698,6 +724,7 @@ function OrderPage({ token }) {
           {s.slug && <a href={`?s=${s.slug}`} className="hidden sm:inline-flex text-sm font-black text-gold-800 border border-gold-500 rounded-xl px-3 py-2">{AK.backToMenu}</a>}
         </div>
       </header>
+      <OtherOrders token={token} />
       <div className="max-w-md lg:max-w-5xl mx-auto px-4 pt-4 lg:pt-8 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6 lg:items-start">
         <div className="bg-white rounded-3xl shadow-card p-6 lg:p-10 flex flex-col items-center text-center">
           <div className={`w-20 h-20 rounded-full flex items-center justify-center ${ring}`}><Icon className="w-10 h-10" /></div>
