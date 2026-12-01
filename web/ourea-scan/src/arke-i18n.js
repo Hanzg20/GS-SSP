@@ -26,6 +26,8 @@ const zh = {
   yourInfo: '取餐人', name: '名字', phone: '手机号', phoneHint: '订单有问题时店家会打这个电话',
   orderNote: '给店家的备注', orderNotePh: '例如：少辣、多给餐具',
   fillInfo: '请填写名字和手机号', payAndOrder: (m) => `付款并下单 ${m}`, placing: '正在下单…',
+  ordersNow: '进行中', ordersPast: '以前的订单', ordersNone: '这里还没有订单', ordersUnread: '有订单暂时读不到',
+  ordersHere: '这里只显示用这个浏览器下的最近 20 张单。其他订单请打开邮件里的链接。',
   myOrder: '我的订单', myOrders: '我的订单', pickupCode: '取餐号', backToMenu: '返回菜单', orderAgain: '再点一单',
   st: {
     OUT_FOR_DELIVERY: '正在配送，马上到！', DELIVERED: '已送达，祝用餐愉快！', AWAITING_PAYMENT: '等待付款', NEW: '已付款，等店家接单', ACCEPTED: '店家正在准备', READY: '好了，可以来取了！',
@@ -79,6 +81,8 @@ const en = {
   yourInfo: 'Pickup name', name: 'Name', phone: 'Phone', phoneHint: 'The store calls this number if there is a problem',
   orderNote: 'Note for the store', orderNotePh: 'e.g. less spicy, extra cutlery',
   fillInfo: 'Enter your name and phone', payAndOrder: (m) => `Pay and order ${m}`, placing: 'Placing your order…',
+  ordersNow: 'In progress', ordersPast: 'Earlier orders', ordersNone: 'No orders here yet', ordersUnread: "Some orders couldn't be loaded",
+  ordersHere: 'Only the last 20 orders placed in this browser are shown. For others, open the link in your order email.',
   myOrder: 'Your order', myOrders: 'My orders', pickupCode: 'Pickup no.', backToMenu: 'Back to the menu', orderAgain: 'Order again',
   st: {
     OUT_FOR_DELIVERY: 'On the way to you!', DELIVERED: 'Delivered. Enjoy your meal!', AWAITING_PAYMENT: 'Waiting for payment', NEW: 'Paid · waiting for the store', ACCEPTED: 'The store is preparing it', READY: 'Ready for pickup!',
@@ -132,6 +136,8 @@ const fr = {
   yourInfo: 'Nom pour le retrait', name: 'Nom', phone: 'Téléphone', phoneHint: 'Le commerce appelle ce numéro en cas de problème',
   orderNote: 'Note pour le commerce', orderNotePh: 'ex. moins épicé, ustensiles',
   fillInfo: 'Entrez votre nom et votre téléphone', payAndOrder: (m) => `Payer et commander ${m}`, placing: 'Envoi de la commande…',
+  ordersNow: 'En cours', ordersPast: 'Commandes précédentes', ordersNone: 'Aucune commande ici pour le moment', ordersUnread: 'Certaines commandes n’ont pas pu être chargées',
+  ordersHere: 'Seules les 20 dernières commandes passées dans ce navigateur sont affichées. Pour les autres, ouvrez le lien reçu par courriel.',
   myOrder: 'Votre commande', myOrders: 'Mes commandes', pickupCode: 'N° de retrait', backToMenu: 'Retour au menu', orderAgain: 'Commander encore',
   st: {
     OUT_FOR_DELIVERY: 'En route vers vous !', DELIVERED: 'Livrée. Bon appétit !', AWAITING_PAYMENT: 'En attente de paiement', NEW: 'Payée · en attente du commerce', ACCEPTED: 'En préparation', READY: 'Prête à récupérer !',
@@ -185,6 +191,8 @@ const ar = {
   yourInfo: 'اسم المستلم', name: 'الاسم', phone: 'الهاتف', phoneHint: 'يتصل المتجر بهذا الرقم عند وجود مشكلة',
   orderNote: 'ملاحظة للمتجر', orderNotePh: 'مثلاً: أقل حرارة، أدوات طعام',
   fillInfo: 'أدخل اسمك ورقم هاتفك', payAndOrder: (m) => `ادفع واطلب ${m}`, placing: 'جارٍ إرسال الطلب…',
+  ordersNow: 'قيد التنفيذ', ordersPast: 'الطلبات السابقة', ordersNone: 'لا توجد طلبات هنا بعد', ordersUnread: 'تعذّر تحميل بعض الطلبات',
+  ordersHere: 'تظهر هنا آخر 20 طلبًا فقط من هذا المتصفح. لبقية الطلبات افتح الرابط في رسالة البريد الإلكتروني.',
   myOrder: 'طلبك', myOrders: 'طلباتي', pickupCode: 'رقم الاستلام', backToMenu: 'العودة إلى القائمة', orderAgain: 'اطلب مجددًا',
   st: {
     OUT_FOR_DELIVERY: 'في الطريق إليك!', DELIVERED: 'تم التوصيل. بالهناء والشفاء!', AWAITING_PAYMENT: 'بانتظار الدفع', NEW: 'مدفوع · بانتظار المتجر', ACCEPTED: 'المتجر يحضّر طلبك', READY: 'جاهز للاستلام!',

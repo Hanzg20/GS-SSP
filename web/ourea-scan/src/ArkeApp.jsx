@@ -38,13 +38,14 @@ const changing = (o) => ACTIVE.includes(o.status) || (o.status === 'REJECTED' &&
 /** The orders this device placed (status links), newest first. */
 const myOrders = {
   list() { return store.get('arke_orders') || [] },
-  add(o) { store.set('arke_orders', [o, ...myOrders.list().filter((x) => x.token !== o.token)].slice(0, 10)) },
+  add(o) { store.set('arke_orders', [o, ...myOrders.list().filter((x) => x.token !== o.token)].slice(0, 20)) },
   /** Its number, for an order this device placed (paid through Nuvei's notification, the phone may not have been told). */
   setCode(token, code) {
     const all = myOrders.list()
     if (code && all.some((x) => x.token === token && x.code !== code)) store.set('arke_orders', all.map((x) => (x.token === token ? { ...x, code } : x)))
   },
 }
+const ordersUrl = (slug) => (slug ? `?s=${slug}&p=orders` : '?p=orders')
 const DAY_MS = 24 * 3600 * 1000
 
 /** On an order's page: this device's other orders of the last day, so a second order doesn't hide the first. */
@@ -124,9 +125,8 @@ function ArkeScreen({ busy, text, action }) {
   )
 }
 
-/** Language and the orders this device placed. */
+/** Language. */
 function MenuSheet({ onClose }) {
-  const orders = myOrders.list()
   return (
     <Sheet onClose={onClose}>
       <div className="px-5 pt-5 pb-6 space-y-5 overflow-y-auto">
@@ -142,19 +142,6 @@ function MenuSheet({ onClose }) {
             ))}
           </div>
         </div>
-        {orders.length > 0 && (
-          <div>
-            <p className="text-sm font-black text-ink-soft mb-2 flex items-center gap-1"><ClipboardList className="w-4 h-4" />{AK.myOrders}</p>
-            <div className="space-y-2">
-              {orders.map((o) => (
-                <a key={o.token} href={`?o=${o.token}`} className="flex items-center justify-between px-4 py-3 rounded-2xl bg-paper border border-slate-200">
-                  <span className="font-bold text-ink">{o.store}{o.code ? ` · ${o.code}` : ''}</span>
-                  <span className="text-xs text-ink-mute">{new Date(o.at).toLocaleDateString(LANG)}</span>
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
         <Signature product="Arke" />
       </div>
     </Sheet>
@@ -674,6 +661,107 @@ const STATUS_LOOK = {
   EXPIRED: { Icon: XCircle, ring: 'bg-slate-100 text-ink-mute' },
 }
 
+/** How an order's status looks and reads (a delivery that is ready still waits for its driver: "preparing"). */
+const statusOf = (o) => {
+  const st = o.fulfilment === 'OWN_DELIVERY' && o.status === 'READY' ? 'ACCEPTED' : o.status
+  return { ...(STATUS_LOOK[st] || STATUS_LOOK.NEW), text: AK.st[st] }
+}
+
+/** One of this browser's orders, as a card. */
+function OrderCard({ o }) {
+  const s = o.store
+  const { Icon, ring, text } = statusOf(o)
+  const items = o.items || []
+  const bad = o.status === 'REJECTED' || o.status === 'EXPIRED'
+  return (
+    <div className="bg-white rounded-3xl shadow-card p-4">
+      <a href={`?o=${o.token}`} className="flex items-start gap-3">
+        <span className={`w-11 h-11 rounded-full shrink-0 flex items-center justify-center ${ring}`}><Icon className="w-6 h-6" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="text-xl font-black text-ink">{o.pickup_code || AK.myOrder}</span>
+            <span className="font-black text-ink shrink-0">{money(o.total_cents)}</span>
+          </span>
+          <span className={`block font-black ${bad ? 'text-red-600' : 'text-gold-800'}`}>{text}</span>
+          {o.status === 'REJECTED' && <span className="block text-sm font-bold text-sky-700">{o.refund ? AK.refund[o.refund] : AK.refundPending}</span>}
+          {o.scheduled_for && ['AWAITING_PAYMENT', 'NEW', 'ACCEPTED'].includes(o.status) &&
+            <span className="block text-sm font-bold text-ink-soft">{(o.fulfilment === 'OWN_DELIVERY' ? AK.deliverAt : AK.pickupAt)(whenOf(o.scheduled_for, s.timezone))}</span>}
+          <span className="block text-sm text-ink-soft mt-1 break-words">{items.slice(0, 3).map((l) => `${l.quantity}× ${l.name}`).join(' · ')}{items.length > 3 ? ` · +${items.length - 3}` : ''}</span>
+          <span className="block text-xs text-ink-mute mt-1">{s.name} · {whenOf(o.created_at, s.timezone)}</span>
+        </span>
+        <ChevronRight className="w-5 h-5 mt-1 shrink-0 text-ink-mute rtl:rotate-180" />
+      </a>
+      {s.slug && !ACTIVE.includes(o.status) && items.length > 0 && (
+        <button onClick={() => reorder(s.slug, items)} className="mt-3 w-full flex items-center justify-center gap-2 btn-gold rounded-2xl py-2.5">
+          <RotateCcw className="w-5 h-5" />{AK.orderAgain}</button>
+      )}
+    </div>
+  )
+}
+
+/** The orders this browser placed (no sign-in: the saved links are the credential): under way first, then earlier ones. */
+function OrdersPage({ slug }) {
+  const [saved] = useState(() => myOrders.list())
+  const [read, setRead] = useState({})        // token -> its order, or null when it isn't there any more
+  const [loading, setLoading] = useState(saved.length > 0)
+  const busy = useRef(0)
+  const load = useCallback(async (tokens) => {
+    busy.current++
+    try {
+      const got = await Promise.all(tokens.map(async (t) => {
+        try { return [t, await supabase.rpc('online_order_status', { p_token: t })] } catch { return [t, { error: true }] }
+      }))
+      const ok = got.filter(([, r]) => !r.error).map(([t, r]) => [t, r.data])
+      ok.forEach(([t, o]) => { if (o) myOrders.setCode(t, o.pickup_code) })
+      setRead((old) => ({ ...old, ...Object.fromEntries(ok) }))   // a failed read keeps what was shown
+    } finally { busy.current--; setLoading(false) }
+  }, [])
+  useEffect(() => { document.title = AK.myOrders; if (saved.length) load(saved.map((x) => x.token)) }, [saved, load])
+
+  // Never paid and timed out: nothing happened, not shown.
+  const orders = saved.map((x) => read[x.token]).filter((o) => o && !(o.status === 'EXPIRED' && !o.paid_at))
+  const now = orders.filter(changing)
+  const past = orders.filter((o) => !changing(o))
+  const missing = saved.filter((x) => read[x.token] === undefined)
+  const live = now.map((o) => o.token).join(',')
+  useEffect(() => {
+    if (!live) return
+    const id = setInterval(() => { if (document.visibilityState === 'visible' && !busy.current) load(live.split(',')) }, 8000)
+    return () => clearInterval(id)
+  }, [live, load])
+
+  const group = (title, list) => list.length > 0 && (
+    <section>
+      <h2 className="font-black text-ink-soft mb-2">{title}</h2>
+      <div className="grid gap-3 lg:grid-cols-2 lg:items-start">{list.map((o) => <OrderCard key={o.token} o={o} />)}</div>
+    </section>
+  )
+  return (
+    <div className="min-h-screen bg-paper pb-10">
+      <header className="bg-white border-b border-slate-100">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
+          <h1 className="min-w-0 flex-1 font-black text-xl text-ink flex items-center gap-2"><ClipboardList className="w-6 h-6 text-gold-700" />{AK.myOrders}</h1>
+          {slug && <a href={`?s=${slug}`} className="text-sm font-black text-gold-800 border border-gold-500 rounded-xl px-3 py-2">{AK.backToMenu}</a>}
+        </div>
+      </header>
+      <main className="max-w-5xl mx-auto px-4 pt-4 space-y-6">
+        {loading && <p className="py-12 flex justify-center items-center gap-2 text-ink-mute"><Loader2 className="w-5 h-5 animate-spin" />{T.loading}</p>}
+        {group(AK.ordersNow, now)}
+        {group(AK.ordersPast, past)}
+        {!loading && missing.length > 0 && (
+          <div className="bg-white rounded-3xl shadow-card p-4 text-center">
+            <p className="font-bold text-ink">{AK.ordersUnread}</p>
+            <button onClick={() => { setLoading(true); load(missing.map((x) => x.token)) }} className="btn-gold mt-3 px-6 py-2.5 rounded-2xl">{T.retry}</button>
+          </div>
+        )}
+        {!loading && orders.length === 0 && missing.length === 0 && <p className="py-12 text-center font-black text-ink">{AK.ordersNone}</p>}
+        <p className="text-center text-sm text-ink-mute">{AK.ordersHere}</p>
+      </main>
+      <Signature product="Arke" className="pt-6" />
+    </div>
+  )
+}
+
 /** The order's own page: pickup number, where it is, the store's address and phone. */
 function OrderPage({ token }) {
   const [o, setO] = useState(undefined)   // undefined loading, null not found
@@ -703,9 +791,7 @@ function OrderPage({ token }) {
   const step = (delivery ? { NEW: 1, ACCEPTED: 2, READY: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 } : { NEW: 1, ACCEPTED: 2, READY: 3, PICKED_UP: 3 })[o.status] || 0
   const bad = o.status === 'REJECTED' || o.status === 'EXPIRED'
   const good = delivery ? o.status === 'DELIVERED' : o.status === 'READY'
-  const look = delivery && o.status === 'READY' ? STATUS_LOOK.ACCEPTED : STATUS_LOOK[o.status] || STATUS_LOOK.NEW
-  const { Icon, ring } = look
-  const stText = delivery && o.status === 'READY' ? AK.st.ACCEPTED : AK.st[o.status]
+  const { Icon, ring, text: stText } = statusOf(o)
   const a = o.delivery_address
   const sched = o.scheduled_for
   const late = sched && o.ready_by && new Date(o.ready_by) - new Date(sched) > 60000   // the store needs longer than booked
@@ -721,6 +807,10 @@ function OrderPage({ token }) {
             <p className="font-black text-ink truncate leading-tight">{s.name}</p>
             <p className="text-xs font-bold text-ink-mute">{delivery ? AK.delivery : AK.pickup}</p>
           </div>
+          {myOrders.list().length > 0 && (
+            <a href={ordersUrl(s.slug)} className="shrink-0 inline-flex items-center gap-1.5 text-sm font-black text-ink bg-slate-100 rounded-xl px-3 py-2">
+              <ClipboardList className="w-4 h-4" />{AK.myOrders}</a>
+          )}
           {s.slug && <a href={`?s=${s.slug}`} className="hidden sm:inline-flex text-sm font-black text-gold-800 border border-gold-500 rounded-xl px-3 py-2">{AK.backToMenu}</a>}
         </div>
       </header>
@@ -949,7 +1039,6 @@ function StorePage({ slug }) {
           <button onClick={() => setMenuOpen(true)} aria-label={T.menuTitle}
             className="shrink-0 h-9 px-2.5 lg:px-3 rounded-xl bg-slate-100 text-ink flex items-center gap-1.5 text-sm font-bold">
             <Globe className="w-4 h-4" /><span className="hidden sm:inline">{LANGS.find(([l]) => l === LANG)?.[1]}</span>
-            {myOrders.list().length > 0 && <ClipboardList className="w-4 h-4 ms-1" />}
           </button>
         </div>
         <div className="lg:hidden px-4 pb-2"><SearchRow query={query} setQuery={setQuery} avoid={avoid} onAvoid={() => setAvoidOpen(true)} /></div>
@@ -987,6 +1076,13 @@ function StorePage({ slug }) {
 
         <main className="min-w-0">
           <StoreCard s={s} canOrder={canOrder} mode={fulfil} setMode={setMode} />
+          {myOrders.list().length > 0 && (
+            <a href={ordersUrl(slug)} className="mt-3 bg-white rounded-2xl shadow-card px-4 py-3 flex items-center gap-3">
+              <ClipboardList className="w-5 h-5 text-gold-700 shrink-0" />
+              <span className="flex-1 font-black text-ink">{AK.myOrders}</span>
+              <ChevronRight className="w-5 h-5 text-ink-mute rtl:rotate-180" />
+            </a>
+          )}
           {last && (
             <div className="mt-3 bg-white rounded-2xl shadow-card px-4 py-3 flex items-center gap-3">
               <RotateCcw className="w-5 h-5 text-gold-700 shrink-0" />
@@ -1084,5 +1180,6 @@ function StorePage({ slug }) {
 export default function ArkeApp({ slug, orderToken, page }) {
   if (slug && (page === 'privacy' || page === 'refund')) return <ArkePolicy slug={slug} page={page} />
   if (orderToken) return <OrderPage token={orderToken} />
+  if (page === 'orders') return <OrdersPage slug={slug} />
   return <StorePage slug={slug} />
 }
