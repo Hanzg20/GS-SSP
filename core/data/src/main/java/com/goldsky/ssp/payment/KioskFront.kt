@@ -14,6 +14,9 @@ object KioskFront {
     @Volatile var watching = false
         private set
 
+    /** Something of the system's (notification shade, dialog) covers our resumed screen; set by KioskLock. */
+    @Volatile var blocked = false
+
     fun watch() { watching = true }
 
     /** One of this process's activities is on screen -- asked from the system, not counted. */
@@ -30,6 +33,6 @@ object KioskFront {
     fun forHeartbeat(context: Context): Boolean? {
         if (!watching) return null
         val screenOn = runCatching { (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrDefault(true)
-        return if (screenOn) inFront() else null
+        return if (screenOn) inFront() && !blocked else null
     }
 }

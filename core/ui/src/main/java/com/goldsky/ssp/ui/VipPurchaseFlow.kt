@@ -107,6 +107,7 @@ class VipPurchaseFlow(
     fun start() {
         dialog.setContentView(R.layout.dialog_vip_purchase)
         dialog.setCancelable(false)
+        KioskLock.fullScreen(dialog.window)
         dialog.setOnDismissListener {
             TtsManager.cancelRepeat()
             stopScan(); stopRipple(); handler.removeCallbacksAndMessages(null); onActive(false)

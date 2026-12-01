@@ -748,6 +748,11 @@ fun PinDialog(onDismiss: () -> Unit, onSubmit: (String) -> Boolean) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        // A window of its own: the activity's hidden system bars don't carry over.
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            com.goldsky.ssp.ui.KioskLock.fullScreen((view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window)
+        }
         Column(
             Modifier.width(300.dp).background(TechSurface, RoundedCornerShape(16.dp)).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -10,6 +10,8 @@
          unless the app holds "display over other apps". Must be granted once
          per terminal (Settings, TMS, or adb appops). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- WizarPOS ROM: a swipe can't bring up the hidden system bars (253, 2026-11-30; see KioskLock). -->
+    <uses-permission android:name="android.permission.CLOUDPOS_REAL_FULLSCREEN" />
     <!-- PAX (same set as aegis-wash) -->
     <uses-permission android:name="com.pax.permission.ICC" />
     <uses-permission android:name="com.pax.permission.PICC" />

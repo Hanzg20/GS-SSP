@@ -211,6 +211,7 @@ class MainActivity : BaseAdActivity() {
 
         LauncherClaim.ensureDefault(this, hardwareVendor)
         com.goldsky.ssp.ui.BootFrontGuard.install(this)
+        com.goldsky.ssp.ui.KioskLock.install(this)
         // PAYWizard stopped (after a reboot, or by itself): restart it while idle.
         com.goldsky.ssp.ui.PayWizardGuard.start(this) { !isCarWashSessionActive() }
         com.goldsky.ssp.payment.AppSwitcher.claimHomeIfSwitched(this)
@@ -505,7 +506,7 @@ class MainActivity : BaseAdActivity() {
 
     private fun showCustomAmountDialog() {
         stopAdTimer()
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_custom_amount)
         
         var amount = 10
@@ -878,7 +879,7 @@ class MainActivity : BaseAdActivity() {
             getString(R.string.coupon_confirm_message_discounted, product.name, originalPriceCents / 100.0, discountedCents / 100.0, expiryLine)
         }
 
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_coupon_confirm)
         dialog.findViewById<TextView>(R.id.tv_coupon_confirm_message).text = message
 
@@ -1047,7 +1048,7 @@ class MainActivity : BaseAdActivity() {
 
     private fun showBundleChoice(product: Product, serialHex: String) {
         val credit = creditCentsOf(product)
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         val dp = resources.displayMetrics.density
         val gold = ContextCompat.getColor(this, R.color.gold_accent)
         val dark = ContextCompat.getColor(this, R.color.bg_dark)
@@ -1180,7 +1181,7 @@ class MainActivity : BaseAdActivity() {
         stopAdTimer()
         cardAutoStarted = false
 
-        val selectionDialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val selectionDialog = kioskDialog()
         selectionDialog.setContentView(R.layout.dialog_payment_selection)
         selectionDialog.findViewById<TextView>(R.id.tv_choice_title).text = getString(R.string.pay_title, formatCents(priceInCents))
         selectionDialog.findViewById<View>(R.id.btn_choice_card).visibility = if (cardAllowed) View.VISIBLE else View.GONE
@@ -1279,7 +1280,7 @@ class MainActivity : BaseAdActivity() {
             startCodePayment(priceInCents, startHex, productId, serviceCents)
             return
         }
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_payment)
         paymentDialog = dialog
 
@@ -1454,13 +1455,15 @@ class MainActivity : BaseAdActivity() {
                     if (result.reason == "insufficient_balance") {
                         TtsManager.speak(getString(R.string.voice_vip_low_balance))
                     }
-                    layoutStatus.visibility = View.GONE
+                    // Closed first: it has no button, and stayed under the new payment window for good.
+                    dialog.dismiss()
                     startPaymentFlow(true, priceInCents, startHex, productId, serviceCents)
                 }
                 VipDeductResult.NetworkError -> {
                     paymentInFlight = false
                     Toast.makeText(this@MainActivity, "Network error -- please tap your card again", Toast.LENGTH_LONG).show()
-                    layoutStatus.visibility = View.GONE
+                    // Closed first: it has no button, and stayed under the new payment window for good.
+                    dialog.dismiss()
                     startPaymentFlow(true, priceInCents, startHex, productId, serviceCents)
                 }
             }
@@ -1508,7 +1511,7 @@ class MainActivity : BaseAdActivity() {
             "$no\nBalance: ${formatCents(card.balance_cents)}\nAmount Due: ${formatCents(priceInCents)}\n" +
                 "Short by ${formatCents(priceInCents - card.balance_cents)}.\nPlease top up, or choose another package / payment method."
         }
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_coupon_confirm)
         dialog.findViewById<TextView>(R.id.tv_coupon_confirm_title).text =
             if (card.is_active) "Insufficient Balance" else "Card Deactivated"
@@ -1524,7 +1527,7 @@ class MainActivity : BaseAdActivity() {
     }
 
     private fun proceedVipPayment(priceInCents: Int, startHex: String, uid: String, productId: String? = null, serviceCents: Int = priceInCents) {
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_payment)
         paymentDialog = dialog
 
@@ -1555,7 +1558,7 @@ class MainActivity : BaseAdActivity() {
      * dispensed" (the full package) as separate concerns.
      */
     private fun startFreeWashFlow(originalPriceCents: Int, startHex: String, productId: String? = null, subtitle: String? = null, refNum: String = "") {
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_payment)
         paymentDialog = dialog
 
@@ -2188,7 +2191,7 @@ class MainActivity : BaseAdActivity() {
     }
 
     private fun previewSuccessScreens() {
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_payment)
         dialog.setOnShowListener { applyKioskWindowFlags() }
         dialog.show()
@@ -2248,6 +2251,15 @@ class MainActivity : BaseAdActivity() {
         scanTimeoutRunnable?.let { scanTimeoutHandler.removeCallbacks(it) }
 
         HardwareFactory.getHardwareProvider(hardwareVendor).release()
+    }
+
+    /**
+     * Dialog with the system bars hidden that Back can't close: every one has its own button
+     * or closes by itself. Back used to dismiss even the payment dialog while a sale was in flight.
+     */
+    private fun kioskDialog() = Dialog(this, R.style.Theme_SSP_Fullscreen).apply {
+        setCancelable(false)
+        com.goldsky.ssp.ui.KioskLock.fullScreen(window)
     }
 
     // --- Technician & Maintenance Mode Logic ---
@@ -2323,7 +2335,7 @@ class MainActivity : BaseAdActivity() {
     }
 
     private fun showTechPinDialog() {
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_tech_login)
         
         val etPin = dialog.findViewById<android.widget.EditText>(R.id.et_tech_pin)
@@ -2356,7 +2368,7 @@ class MainActivity : BaseAdActivity() {
      * Specialized Maintenance Dashboard for technicians.
      */
     private fun openTechTools() {
-        val dialog = Dialog(this, R.style.Theme_SSP_Fullscreen)
+        val dialog = kioskDialog()
         dialog.setContentView(R.layout.dialog_maintenance_v2)
         
         val hardware = HardwareFactory.getHardwareProvider(hardwareVendor)
