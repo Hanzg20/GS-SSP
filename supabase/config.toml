@@ -85,6 +85,11 @@ verify_jwt = false
 # advanceResponseChecksum signed with the store's Nuvei secret.
 verify_jwt = false
 
+[functions.arke-login]
+# Customers sign in with a code texted to their phone: there is no login yet. The limits are in the
+# database (online_login_start); every text costs money.
+verify_jwt = false
+
 [functions.arke-sweep]
 # Woken every minute by pg_cron (online.sweep_kick) when a rejected order still holds the
 # customer's money or its refund email is due. Acts only on what the database says is due.

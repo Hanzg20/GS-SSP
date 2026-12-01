@@ -11,6 +11,7 @@ import { Signature } from './shared.jsx'
  * do -- change the words when the behaviour changes, never the other way round:
  *  - card numbers go into Nuvei's form only; we keep the card brand, last 4 digits and approval;
  *  - the browser keeps language, name, phone, email, address, cart and order links (lib.js store, pay.jsx);
+ *  - signing in (stores with login_enabled): arke-login + Twilio, 2026-12-01_arke_login.sql;
  *  - no ad / analytics trackers on this site;
  *  - data lives in Supabase ca-central-1 (Canada);
  *  - declined or not accepted within accept_minutes -> cancelled, everything back, email
@@ -21,6 +22,7 @@ import { Signature } from './shared.jsx'
  */
 
 const UPDATED = '2026-11-19'
+const UPDATED_LOGIN = '2026-12-01'   // the privacy policy of a store with sign-in
 
 const zh = {
   back: '返回菜单', updated: (d) => `更新日期：${d}`, contact: '联系店家', loading: '正在加载…', bad: '找不到这家店',
@@ -56,6 +58,11 @@ const zh = {
         '订单资料存放在加拿大境内的服务器上。',
         '保存时间以店家营业记录和法律（例如税务）要求为准。',
       ]],
+      ...(s.login ? [['用手机号登录（可选）', [
+        '不登录也可以下单。登录时，我们用短信服务商 Twilio 把验证码发到你的手机号；Twilio 会收到手机号和短信内容，并可能在加拿大境外处理。',
+        '我们保存你的手机号、登录时间，以及账号里的订单。为防止滥用，还会短期保存验证码和 IP 地址的加密摘要（不保存原文）。',
+        '你的浏览器会保存登录凭证，连续 180 天不用就会失效。点“退出登录”会让它立即失效，并从这个浏览器移除账号里的订单。',
+      ]]] : []),
       ['你的权利', [
         '你可以请店家查看、更正或删除你的资料（法律要求店家保留的记录除外）。请用下面的方式联系店家。',
       ]],
@@ -119,6 +126,11 @@ const en = {
         'Order information is stored on servers in Canada.',
         'It is kept as long as the store needs it for its records and as the law (for example tax rules) requires.',
       ]],
+      ...(s.login ? [['Signing in with your phone number (optional)', [
+        'You can order without signing in. When you sign in, our texting provider Twilio sends a code to your number; Twilio receives the number and the text, and may process them outside Canada.',
+        'We keep your phone number, when you signed in, and the orders in your account. To prevent abuse we also keep, for a short time, scrambled (hashed) forms of the code and your IP address, not the originals.',
+        'Your browser keeps a sign-in key, which stops working after 180 days without use. “Sign out” ends it at once and removes the account’s orders from this browser.',
+      ]]] : []),
       ['Your choices', [
         'You can ask the store to show, correct or delete your information, except records the law requires it to keep. Use the contact details below.',
       ]],
@@ -182,6 +194,11 @@ const fr = {
         'Les renseignements de commande sont conservés sur des serveurs au Canada.',
         'Ils sont gardés aussi longtemps que le commerce en a besoin pour ses registres et que la loi (par exemple les règles fiscales) l’exige.',
       ]],
+      ...(s.login ? [['Connexion avec votre numéro de téléphone (facultatif)', [
+        'Vous pouvez commander sans vous connecter. À la connexion, notre fournisseur de textos Twilio envoie un code à votre numéro; Twilio reçoit le numéro et le texto, et peut les traiter hors du Canada.',
+        'Nous gardons votre numéro de téléphone, le moment de vos connexions et les commandes de votre compte. Pour prévenir les abus, nous gardons aussi brièvement une empreinte chiffrée (hachée) du code et de votre adresse IP, pas les originaux.',
+        'Votre navigateur garde une clé de connexion, qui expire après 180 jours sans utilisation. « Se déconnecter » y met fin immédiatement et retire de ce navigateur les commandes du compte.',
+      ]]] : []),
       ['Vos choix', [
         'Vous pouvez demander au commerce de consulter, corriger ou supprimer vos renseignements, sauf les registres que la loi l’oblige à garder. Utilisez les coordonnées ci-dessous.',
       ]],
@@ -245,6 +262,11 @@ const ar = {
         'تُحفظ بيانات الطلب على خوادم داخل كندا.',
         'وتُحتفظ بها ما دام المتجر يحتاجها لسجلاته وكما يقتضي القانون (مثل القواعد الضريبية).',
       ]],
+      ...(s.login ? [['تسجيل الدخول برقم الهاتف (اختياري)', [
+        'يمكنك الطلب دون تسجيل الدخول. عند تسجيل الدخول يرسل مزوّد الرسائل Twilio رمزًا إلى رقمك؛ يستلم Twilio الرقم ونص الرسالة وقد يعالجهما خارج كندا.',
+        'نحتفظ برقم هاتفك وأوقات تسجيل الدخول والطلبات في حسابك. ولمنع إساءة الاستخدام نحتفظ لفترة قصيرة ببصمة مشفّرة للرمز ولعنوان IP، وليس بالأصل.',
+        'يحفظ متصفحك مفتاح دخول تنتهي صلاحيته بعد 180 يومًا دون استخدام. «تسجيل الخروج» ينهيه فورًا ويزيل طلبات الحساب من هذا المتصفح.',
+      ]]] : []),
       ['خياراتك', [
         'يمكنك أن تطلب من المتجر الاطلاع على بياناتك أو تصحيحها أو حذفها، باستثناء السجلات التي يلزمه القانون بالاحتفاظ بها. استخدم بيانات التواصل أدناه.',
       ]],
@@ -309,7 +331,7 @@ export default function ArkePolicy({ slug, page }) {
       </div>
     )
   }
-  const facts = { name: s.name, phone: s.phone, points: !!s.points, accept: s.accept_minutes ?? 15 }
+  const facts = { name: s.name, phone: s.phone, points: !!s.points, login: !!s.login, accept: s.accept_minutes ?? 15 }
   const Icon = kind === 'privacy' ? ShieldCheck : Receipt
   return (
     <div className="min-h-screen bg-paper">
@@ -339,7 +361,7 @@ export default function ArkePolicy({ slug, page }) {
             {s.address && <p className="flex items-start gap-2 text-sm text-ink-soft mt-1"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-gold-700" />{s.address}</p>}
             {s.phone && <a href={`tel:${s.phone.replace(/[^0-9+]/g, '')}`} className="flex items-center gap-2 text-sm font-black text-sky-700 mt-1"><Phone className="w-4 h-4" />{s.phone}</a>}
           </section>
-          <p className="mt-6 text-xs text-ink-mute">{P.updated(UPDATED)}</p>
+          <p className="mt-6 text-xs text-ink-mute">{P.updated(kind === 'privacy' && s.login ? UPDATED_LOGIN : UPDATED)}</p>
         </div>
         <PolicyLinks slug={slug} className="mt-6" />
         <Signature product="Arke" className="mt-3 mb-4" />

@@ -39,11 +39,20 @@ const changing = (o) => ACTIVE.includes(o.status) || (o.status === 'REJECTED' &&
 const myOrders = {
   list() { return store.get('arke_orders') || [] },
   add(o) { store.set('arke_orders', [o, ...myOrders.list().filter((x) => x.token !== o.token)].slice(0, 20)) },
+  keep(fn) { store.set('arke_orders', myOrders.list().filter(fn)) },
   /** Its number, for an order this device placed (paid through Nuvei's notification, the phone may not have been told). */
   setCode(token, code) {
     const all = myOrders.list()
     if (code && all.some((x) => x.token === token && x.code !== code)) store.set('arke_orders', all.map((x) => (x.token === token ? { ...x, code } : x)))
   },
+}
+/**
+ * Signed in at a store (by a code texted to the phone, arke-login): this browser's token for it. Only the server
+ * knows whether it still counts. docs/migrations/2026-12-01_arke_login.sql
+ */
+const signedIn = {
+  get(slug) { return slug ? store.get('arke_session_' + slug) : null },
+  set(slug, token) { store.set('arke_session_' + slug, token) },
 }
 const ordersUrl = (slug) => (slug ? `?s=${slug}&p=orders` : '?p=orders')
 const DAY_MS = 24 * 3600 * 1000
@@ -449,6 +458,8 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
       o = data
       setOrder(data)
       myOrders.add({ token: data.token, store: s.name, slug, at: new Date().toISOString() })
+      // Signed in: the order shows on the customer's other devices too (the server checks its phone number).
+      if (signedIn.get(slug)) supabase.rpc('online_claim_orders', { p_session: signedIn.get(slug), p_tokens: [data.token] }).then(() => {})
     }
     const r = await callPay({ action: 'open', token: o.token, tip_cents: tipCents, email: email.trim(), lang: LANG })
     if (!r.session_token) {
@@ -699,9 +710,76 @@ function OrderCard({ o }) {
   )
 }
 
-/** The orders this browser placed (no sign-in: the saved links are the credential): under way first, then earlier ones. */
+/** Signing in with a code texted to the phone. [onDone] gets the session token. */
+function SignIn({ slug, onDone }) {
+  const [step, setStep] = useState('phone')   // phone | code
+  const [phone, setPhone] = useState(() => store.get('arke_customer')?.phone || '')
+  const [code, setCode] = useState('')
+  const [id, setId] = useState(null)
+  const [wait, setWait] = useState(0)         // seconds until another text can be asked for
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = setTimeout(() => setWait(wait - 1), 1000)
+    return () => clearTimeout(t)
+  }, [wait])
+  const say = (r) => setError(AK.login.errors[r.error] || AK.login.errors.failed)
+
+  const send = async () => {
+    setBusy(true); setError(null)
+    const r = await callFunction('arke-login', { action: 'send', slug, phone, lang: LANG }, { raw: true })
+    setBusy(false)
+    if (r.id) { setId(r.id); setCode(''); setStep('code'); setWait(60) } else { if (r.seconds) setWait(r.seconds); say(r) }
+  }
+  const check = async () => {
+    setBusy(true); setError(null)
+    const r = await callFunction('arke-login', { action: 'check', id, code, orders: myOrders.list().map((o) => o.token) }, { raw: true })
+    setBusy(false)
+    if (r.session) onDone(r.session); else { setCode(''); say(r) }
+  }
+  const field = 'mt-3 w-full px-4 py-3 rounded-xl border border-slate-300 text-lg'
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (step === 'phone') send(); else check() }} className="bg-white rounded-3xl shadow-card p-4 max-w-md mx-auto">
+      <p className="font-black text-ink flex items-center gap-2"><Phone className="w-5 h-5 shrink-0 text-gold-700" />{AK.login.title}</p>
+      {step === 'phone' ? (
+        <>
+          <input type="tel" inputMode="tel" autoComplete="tel" dir="ltr" value={phone} aria-label={AK.phone} placeholder="613 555 0100"
+            onChange={(e) => setPhone(e.target.value.slice(0, 20))} className={field} />
+          <p className="text-xs text-ink-mute mt-2">{AK.login.consent} <a href={`?s=${slug}&p=privacy`} className="underline">{AK.login.privacy}</a></p>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-ink-soft mt-2">{AK.login.sent} <span dir="ltr" className="font-black">{phone}</span></p>
+          <input inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={code} aria-label={AK.login.code} placeholder="000000" autoFocus
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} className={`${field} text-center font-black tracking-[0.4em]`} />
+        </>
+      )}
+      {error && <p role="alert" className="text-sm font-bold text-red-600 mt-2">{error}</p>}
+      <button type="submit" disabled={busy || (step === 'phone' ? wait > 0 || phone.replace(/\D/g, '').length < 10 : code.length !== 6)}
+        className="btn-gold mt-3 w-full py-3 rounded-2xl flex items-center justify-center gap-2">
+        {busy && <Loader2 className="w-5 h-5 animate-spin" />}
+        {step === 'code' ? AK.login.go : wait > 0 ? AK.login.again(wait) : AK.login.send}</button>
+      {step === 'code' && (
+        <div className="mt-3 flex justify-between text-sm font-black text-sky-700">
+          <button type="button" disabled={busy} onClick={() => { setStep('phone'); setError(null) }}>{AK.login.change}</button>
+          <button type="button" disabled={busy || wait > 0} onClick={send} className="disabled:text-ink-mute">{wait > 0 ? AK.login.again(wait) : AK.login.resend}</button>
+        </div>
+      )}
+    </form>
+  )
+}
+
+/**
+ * The orders this browser placed (the saved links are the credential) and, signed in at this store, the account's
+ * (online_my_account): under way first, then earlier ones.
+ */
 function OrdersPage({ slug }) {
-  const [saved] = useState(() => myOrders.list())
+  const [saved, setSaved] = useState(() => myOrders.list())
+  const [token, setToken] = useState(() => signedIn.get(slug))
+  const [account, setAccount] = useState(null)    // online_my_account's answer while signed in
+  const [accountBad, setAccountBad] = useState(false)   // signed in, but it couldn't be read
+  const [loginOn, setLoginOn] = useState(false)
   const [read, setRead] = useState({})        // token -> its order, or null when it isn't there any more
   const [loading, setLoading] = useState(saved.length > 0)
   const busy = useRef(0)
@@ -716,10 +794,38 @@ function OrdersPage({ slug }) {
       setRead((old) => ({ ...old, ...Object.fromEntries(ok) }))   // a failed read keeps what was shown
     } finally { busy.current--; setLoading(false) }
   }, [])
-  useEffect(() => { document.title = AK.myOrders; if (saved.length) load(saved.map((x) => x.token)) }, [saved, load])
+  useEffect(() => { document.title = AK.myOrders; const own = myOrders.list(); if (own.length) load(own.map((x) => x.token)) }, [load])
+  useEffect(() => {
+    if (slug && !token) callFunction('arke-login', { action: 'status', slug }, { raw: true }).then((r) => setLoginOn(r.on === true))
+  }, [slug, token])
+  const loadAccount = useCallback(async () => {
+    if (!token) return
+    let r
+    try { r = await supabase.rpc('online_my_account', { p_slug: slug, p_session: token, p_tokens: myOrders.list().map((x) => x.token) }) } catch { r = { error: true } }
+    if (signedIn.get(slug) !== token) return                          // signed out meanwhile
+    setAccountBad(!!r.error)
+    if (r.error) return
+    if (!r.data) { signedIn.set(slug, null); setToken(null); return }   // the server no longer knows this session
+    setAccount(r.data)
+    setRead((old) => ({ ...old, ...Object.fromEntries(r.data.orders.map((o) => [o.token, o])) }))
+  }, [slug, token])
+  useEffect(() => { loadAccount() }, [loadAccount])
+  const [outBad, setOutBad] = useState(false)
+  const signOut = async () => {
+    let r
+    try { r = await supabase.rpc('online_logout', { p_session: token }) } catch { r = { error: true } }
+    setOutBad(!!r.error)
+    if (r.error) return                        // the server still takes this session: not signed out
+    signedIn.set(slug, null)
+    // The account's orders leave this browser (a shared phone); they come back with the next sign-in.
+    const mine = new Set((account?.orders || []).map((o) => o.token))
+    myOrders.keep((o) => !mine.has(o.token))
+    setSaved(myOrders.list()); setAccount(null); setAccountBad(false); setToken(null)
+  }
 
   // Never paid and timed out: nothing happened, not shown.
-  const orders = saved.map((x) => read[x.token]).filter((o) => o && !(o.status === 'EXPIRED' && !o.paid_at))
+  const tokens = [...new Set([...saved.map((x) => x.token), ...(account?.orders || []).map((o) => o.token)])]
+  const orders = tokens.map((t) => read[t]).sort((x, y) => new Date(y?.created_at || 0) - new Date(x?.created_at || 0)).filter((o) => o && !(o.status === 'EXPIRED' && !o.paid_at))
   const now = orders.filter(changing)
   const past = orders.filter((o) => !changing(o))
   const missing = saved.filter((x) => read[x.token] === undefined)
@@ -746,16 +852,28 @@ function OrdersPage({ slug }) {
       </header>
       <main className="max-w-5xl mx-auto px-4 pt-4 space-y-6">
         {loading && <p className="py-12 flex justify-center items-center gap-2 text-ink-mute"><Loader2 className="w-5 h-5 animate-spin" />{T.loading}</p>}
-        {group(AK.ordersNow, now)}
-        {group(AK.ordersPast, past)}
-        {!loading && missing.length > 0 && (
-          <div className="bg-white rounded-3xl shadow-card p-4 text-center">
-            <p className="font-bold text-ink">{AK.ordersUnread}</p>
-            <button onClick={() => { setLoading(true); load(missing.map((x) => x.token)) }} className="btn-gold mt-3 px-6 py-2.5 rounded-2xl">{T.retry}</button>
+        {account && (
+          <div className="bg-white rounded-3xl shadow-card p-4 flex items-center gap-3">
+            <Award className="w-6 h-6 shrink-0 text-gold-700" />
+            <div className="min-w-0 flex-1">
+              <p className="font-black text-ink">{AK.login.as} <span dir="ltr">••• {account.phone_end}</span></p>
+              {account.points != null && <p className="text-sm font-bold text-gold-800">{AK.login.points(account.points)}</p>}
+              {outBad && <p role="alert" className="text-sm font-bold text-red-600">{AK.login.errors.offline}</p>}
+            </div>
+            <button onClick={signOut} className="shrink-0 text-sm font-black text-sky-700">{AK.login.out}</button>
           </div>
         )}
-        {!loading && orders.length === 0 && missing.length === 0 && <p className="py-12 text-center font-black text-ink">{AK.ordersNone}</p>}
-        <p className="text-center text-sm text-ink-mute">{AK.ordersHere}</p>
+        {group(AK.ordersNow, now)}
+        {slug && !token && loginOn && <SignIn slug={slug} onDone={(t) => { signedIn.set(slug, t); setToken(t) }} />}
+        {group(AK.ordersPast, past)}
+        {!loading && (missing.length > 0 || accountBad) && (
+          <div className="bg-white rounded-3xl shadow-card p-4 text-center">
+            <p className="font-bold text-ink">{AK.ordersUnread}</p>
+            <button onClick={() => { if (missing.length) { setLoading(true); load(missing.map((x) => x.token)) } loadAccount() }} className="btn-gold mt-3 px-6 py-2.5 rounded-2xl">{T.retry}</button>
+          </div>
+        )}
+        {!loading && orders.length === 0 && missing.length === 0 && !accountBad && (!token || account) && <p className="py-12 text-center font-black text-ink">{AK.ordersNone}</p>}
+        <p className="text-center text-sm text-ink-mute">{account ? AK.login.shown : AK.ordersHere}</p>
       </main>
       <Signature product="Arke" className="pt-6" />
     </div>
@@ -1076,7 +1194,7 @@ function StorePage({ slug }) {
 
         <main className="min-w-0">
           <StoreCard s={s} canOrder={canOrder} mode={fulfil} setMode={setMode} />
-          {myOrders.list().length > 0 && (
+          {(myOrders.list().length > 0 || s.login || signedIn.get(slug)) && (
             <a href={ordersUrl(slug)} className="mt-3 bg-white rounded-2xl shadow-card px-4 py-3 flex items-center gap-3">
               <ClipboardList className="w-5 h-5 text-gold-700 shrink-0" />
               <span className="flex-1 font-black text-ink">{AK.myOrders}</span>

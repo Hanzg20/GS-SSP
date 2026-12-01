@@ -10,7 +10,7 @@ export { LANG }
  *   ?t=<table secret>   Ourea Scan -- ordering at the table (TableApp).
  *   ?s=<store link>     Arke -- online ordering for pickup (ArkeApp).
  *   ?o=<order token>    Arke -- one online order's own page.
- *   ?s=<link>&p=orders   Arke -- the orders this browser placed (?p=orders without a store too).
+ *   ?s=<link>&p=orders   Arke -- the orders this browser placed, and signing in (?p=orders without a store too, no sign-in).
  *   ?s=<link>&p=privacy|refund   Arke -- the store's privacy / refund policy (ArkePolicy).
  * Both share lib.js (backend, money) and shared.jsx (dish rows and sheets).
  * Arke is not at a table: the few shared words that speak of a server / the
