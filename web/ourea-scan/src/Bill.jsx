@@ -98,6 +98,22 @@ export default function Bill({ token, T, supabase, callPay, onClose }) {
     })
   }, [state, session]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Nuvei's form can end on an error, or say nothing, while Nuvei tells our server the card was approved (its
+  // notification). Only our server's word counts; Nuvei isn't asked here. (Same as ArkeApp.jsx.)
+  useEffect(() => {
+    if (!session || !['paying', 'failed', 'pending'].includes(state)) return
+    let gone = false
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return
+      const { data } = await supabase.rpc('scan_pay_status', { p_token: token, p_id: session.id })
+      if (gone || (data?.status !== 'PAID' && data?.status !== 'REVIEW')) return
+      gone = true
+      setBalanceAfter(data.balance_cents ?? null)
+      setState(data.status === 'PAID' ? 'paid' : 'review')
+    }, 4000)
+    return () => { gone = true; clearInterval(timer) }
+  }, [state, session]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const close = () => {
     // Leaving with the card form open: free the amount for the rest of the table.
     if (state === 'paying' && session) callPay({ action: 'cancel', token, id: session.id })

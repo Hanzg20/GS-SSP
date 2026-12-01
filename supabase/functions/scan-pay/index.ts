@@ -72,14 +72,19 @@ async function open(supabase: Supabase, token: string, amountCents: number, tipC
   }
 }
 
+/** A recorded payment, as the phone hears it: more than the check needed (someone else paid meanwhile) = staff look at it. */
+function paid(p: { overpaid_cents?: number; balance_cents?: number }): Response {
+  return json({ status: (p.overpaid_cents ?? 0) > 0 ? "REVIEW" : "PAID", balance_cents: p.balance_cents });
+}
+
 async function confirm(supabase: Supabase, token: string, id: string): Promise<Response> {
   const p = await rpc(supabase, "dine_online_pay_get", { p_id: id, p_token: token, p_claim_status_check: true });
   if (!p) return json({ error: "not_found" }, 404);
-  if (p.status === "PAID") return json({ status: "PAID", balance_cents: p.balance_cents });
-  // FAILED stays settle-able (a late DMN for money that was taken is still recorded),
-  // but the phone is told what we know now.
-  if (p.status === "FAILED") return json({ status: "FAILED" });
-  if (!p.claimed) return json({ status: "PENDING" });
+  if (p.status === "PAID") return paid(p);
+  // FAILED alone (e.g. cancelled) is not final: a card may still have been approved in that Nuvei session.
+  // "Not charged" is said only once Nuvei's own status says so, or when there never was a session to pay in.
+  if (p.status === "FAILED" && (p.declined_at || !p.session_token)) return json({ status: "FAILED" });
+  if (!p.claimed) return json({ status: "PENDING" });   // the one check is used up: the DMN has the last word
 
   const account = await loadAccount(supabase, p.acquirer_account_id);
   if (!account) return json({ status: "PENDING" });
@@ -89,14 +94,19 @@ async function confirm(supabase: Supabase, token: string, id: string): Promise<R
       p_id: id, p_transaction_id: outcome.transactionId, p_paid_cents: outcome.paidCents,
       p_auth_code: outcome.authCode, p_card: outcome.card,
     });
-    if (settled?.success) return json({ status: "PAID", balance_cents: settled.balance_cents });
+    if (settled?.success) {
+      if (settled.overpaid_cents > 0) console.error(`[scan-pay] ${id} overpaid the check by ${settled.overpaid_cents}`);
+      return paid(settled);
+    }
     // Charged, but not what we asked for: a person sorts it out, the phone says ask staff.
     console.error(`[scan-pay] approved but not settled ${id}: ${settled?.message}`);
     return json({ status: "REVIEW" });
   }
   if (outcome.kind === "declined") {
-    await rpc(supabase, "dine_online_pay_fail", { p_id: id, p_reason: outcome.reason });
-    return json({ status: "FAILED" });
+    // An approved DMN may have settled it while we asked: that wins.
+    const now = await rpc(supabase, "dine_online_pay_declined", { p_id: id, p_reason: outcome.reason });
+    if (now === "PAID") return paid(await rpc(supabase, "dine_online_pay_get", { p_id: id, p_token: token, p_claim_status_check: false }));
+    return json({ status: now === "FAILED" ? "FAILED" : "PENDING" });
   }
   console.warn(`[scan-pay] status of ${id} not known yet: ${outcome.reason}`);
   return json({ status: "PENDING" });

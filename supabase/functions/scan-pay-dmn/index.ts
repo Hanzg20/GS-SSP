@@ -69,8 +69,11 @@ Deno.serve(async (req: Request) => {
       return new Response("db_error", { status: 500 });
     }
     if (!settled?.success) console.error(`[scan-pay-dmn] approved but not settled ${id}: ${settled?.message}`);
+    else if (settled.overpaid_cents > 0) console.error(`[scan-pay-dmn] ${id} overpaid the check by ${settled.overpaid_cents}`);
   } else if (status === "DECLINED" || status === "ERROR") {
-    await supabase.rpc("dine_online_pay_fail", { p_id: id, p_reason: `${status} ${p.get("Reason") || p.get("gwErrorReason")}`.trim() });
+    // Not the end of the attempt: the customer may try another card in the same form. It stays OPEN, its amount
+    // reserved, until it is paid, cancelled, or Nuvei's status check (scan-pay's confirm) says declined.
+    await supabase.rpc("dine_online_pay_note", { p_id: id, p_reason: `${status} ${p.get("Reason") || p.get("gwErrorReason")}`.trim() });
   } else {
     console.log(`[scan-pay-dmn] ${id}: status ${status || "(none)"}`);
   }
