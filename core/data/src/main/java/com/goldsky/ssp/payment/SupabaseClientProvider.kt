@@ -1,5 +1,6 @@
 package com.goldsky.ssp.payment
 
+import android.os.SystemClock
 import android.util.Log
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.gotrue.Auth
@@ -14,12 +15,31 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import java.util.concurrent.TimeUnit
+
+/** The SDK refreshes the 1 h token with 12 min left. With less than this left, its timer is late. */
+internal const val REFRESH_LATE_MS = 5 * 60_000L
+/** Looked at this often while awake: not every request goes through ensureAuthenticated (card sales don't). */
+private const val REFRESH_CHECK_MS = 15_000L
+/** Between two tries of our own (the order watch asks every 8 s). */
+internal const val REFRESH_AGAIN_MS = 10_000L
+
+/** Whether to refresh now, by the clock on the wall. [sinceTry] = ms since our last try (sleep counted); null = none yet. */
+internal fun refreshDue(expiresAt: Long, now: Long, sinceTry: Long?): Boolean =
+    expiresAt - now < REFRESH_LATE_MS && (sinceTry == null || sinceTry >= REFRESH_AGAIN_MS)
 
 /**
  * Singleton provider for the Supabase client.
@@ -85,13 +105,15 @@ object SupabaseClientProvider {
      * returns the raw response. Callers decode the body themselves since
      * each function's response shape differs.
      */
-    suspend fun invokeFunction(name: String, body: Any): HttpResponse =
-        functionsHttpClient.post("${SupabaseConfig.URL}/functions/v1/$name") {
+    suspend fun invokeFunction(name: String, body: Any): HttpResponse {
+        authMutex.withLock { refreshIfLate() }
+        return functionsHttpClient.post("${SupabaseConfig.URL}/functions/v1/$name") {
             header("apikey", SupabaseConfig.KEY)
             header("Authorization", "Bearer ${client.auth.currentAccessTokenOrNull() ?: SupabaseConfig.KEY}")
             header("Content-Type", "application/json")
             setBody(body)
         }
+    }
 
     /**
      * The Auth plugin above was previously installed but never actually
@@ -109,6 +131,43 @@ object SupabaseClientProvider {
 
     // The SDK's retry delay (10 s) plus one refresh within our connect timeout (15 s).
     private const val SESSION_RETRY_WAIT_MS = 30_000L
+
+    private var refreshTriedAt: Long? = null
+
+    /**
+     * The SDK's refresh timer stands still while the device sleeps, so a device that woke up kept sending an
+     * expired token for up to 48 more minutes awake: every request refused ("JWT expired"), a new online order
+     * never rang (Ourea tablet off its charger, 2026-12-01). Refreshes here when that timer is late, which also
+     * starts it again. A failure keeps the session (the SDK decides when it is lost). Hold [authMutex].
+     */
+    private suspend fun refreshIfLate() {
+        val session = client.auth.currentSessionOrNull() ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!refreshDue(session.expiresAt.toEpochMilliseconds(), System.currentTimeMillis(), refreshTriedAt?.let { now - it })) return
+        refreshTriedAt = now
+        try {
+            // Not cut off halfway by a screen closing: the old refresh token is already used up by then.
+            withContext(NonCancellable) { client.auth.refreshCurrentSession() }
+            Log.i(TAG, "The session's own refresh was late (the device slept?): refreshed")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Only the type: an SDK error's message also holds the request's headers.
+            Log.w(TAG, "Late session refresh failed, trying again soon: ${e.javaClass.simpleName}")
+        } finally {
+            // Counted from the end of the try: the calls queued behind a slow one don't each wait for another.
+            refreshTriedAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            while (true) {
+                delay(REFRESH_CHECK_MS)
+                try { authMutex.withLock { refreshIfLate() } } catch (e: Exception) { Log.w(TAG, "session check: ${e.javaClass.simpleName}") }
+            }
+        }
+    }
 
     suspend fun ensureAuthenticated() {
         val signedInNow = authMutex.withLock {
@@ -131,7 +190,10 @@ object SupabaseClientProvider {
                     }
                 }
             }
-            if (client.auth.currentSessionOrNull() != null) return@withLock false
+            if (client.auth.currentSessionOrNull() != null) {
+                refreshIfLate()
+                return@withLock false
+            }
             // Still unreachable: the saved session is kept, and its retry takes over.
             if (client.auth.sessionStatus.value is SessionStatus.NetworkError) {
                 Log.w(TAG, "Supabase still unreachable; keeping the saved session")
