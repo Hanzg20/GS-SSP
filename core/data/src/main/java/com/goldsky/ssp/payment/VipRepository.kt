@@ -72,6 +72,14 @@ private data class DeductBalanceResult(
  * safe, honest thing to do on NetworkError is tell the customer to try
  * tapping again, not to silently retry behind their back.
  */
+/** Outcome of [VipRepository.refundSale]: [NotFound] = nothing was ever taken under that reference (e.g. a sale made before references). */
+sealed class VipRefundResult {
+    data class Refunded(val newBalanceCents: Int?) : VipRefundResult()
+    object NotFound : VipRefundResult()
+    data class Refused(val reason: String) : VipRefundResult()
+    object NetworkError : VipRefundResult()
+}
+
 sealed class VipDeductResult {
     data class Success(val newBalanceCents: Int) : VipDeductResult()
     data class Rejected(val reason: String) : VipDeductResult() // insufficient_balance | card_not_found | card_inactive | invalid_amount
@@ -210,8 +218,30 @@ object VipRepository {
     }
 
     /**
+     * Gives back what sale [ref] deducted (vip_refund), once, for a counter sale (Ourea's sales list): never
+     * says "given back" when nothing was found -- an old sale made without a reference can't be refunded here.
+     */
+    suspend fun refundSale(uid: String, ref: String): VipRefundResult = withContext(Dispatchers.IO) {
+        try {
+            val decoded = SupabaseClientProvider.client.postgrest.rpc(
+                "vip_refund", RefundParams(p_card_uid = uid, p_ref = ref)
+            ).decodeAs<DeductBalanceResult>()
+            Log.i(TAG, "Refund sale $ref: success=${decoded.success} ${decoded.message ?: ""}")
+            when {
+                decoded.success -> VipRefundResult.Refunded(decoded.new_balance_cents)
+                decoded.message == "not_found" -> VipRefundResult.NotFound
+                else -> VipRefundResult.Refused(decoded.message ?: "unknown")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Refund sale $ref RPC error (network/transport): ${e.message}")
+            VipRefundResult.NetworkError
+        }
+    }
+
+    /**
      * Gives back what order [ref] deducted (vip_refund), once. True = given back, or nothing
      * was ever deducted for [ref] (nothing owed); false = couldn't reach the server -- ask again.
+     * Kiosk / vending recovery; a counter sale uses [refundSale].
      */
     suspend fun refund(uid: String, ref: String): Boolean = withContext(Dispatchers.IO) {
         try {

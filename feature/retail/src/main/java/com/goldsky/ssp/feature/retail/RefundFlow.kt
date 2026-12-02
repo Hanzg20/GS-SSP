@@ -36,6 +36,8 @@ import kotlinx.coroutines.withContext
  * Cash: just recorded; the cashier hands the money back.
  * Ourea Scan online payment: the server voids it at Nuvei, or refunds it once
  * settled, and records it (scan-pay-refund) -- no card, no PAYWizard.
+ * Member card (VIP_CARD, Ourea 2026-12-01): vip_refund gives back exactly what the sale's reference took;
+ * a sale made before references (nothing found) is refused here -- staff give it back in Cael.
  * Prints a refund slip either way. All callbacks arrive on the main thread.
  *
  * Some items only ([partial], 2026-11-01): cash is recorded; a card can't be
@@ -64,6 +66,10 @@ object RefundFlow {
         }
         if (order.paymentMethod == "CASH") {
             finish(context, order, approver, "REFUNDED", "Cash handed back: $${amount(order)}", R.string.retail_refund_how_cash, onState)
+            return
+        }
+        if (order.paymentMethod == "VIP_CARD") {
+            vip(context, order, approver, onState)
             return
         }
         onState(RefundState.Processing(context.getString(R.string.retail_refund_reversing, amount(order))))
@@ -112,6 +118,28 @@ object RefundFlow {
     fun refundedInPortal(context: Context, order: OrderEntity, approver: StaffMember, onState: (RefundState) -> Unit, partial: PartialRefund? = null) =
         if (partial != null) finishPartial(context, order, approver, partial, "PORTAL", "Refunded in WizarPOS merchant portal", R.string.retail_refund_how_portal, onState)
         else finish(context, order, approver, "REFUNDED", "Refunded in WizarPOS merchant portal", R.string.retail_refund_how_portal, onState)
+
+    private fun vip(context: Context, order: OrderEntity, approver: StaffMember, onState: (RefundState) -> Unit) {
+        val card = com.goldsky.ssp.payment.VipSaleRef.cardOf(order.ecrRefNum)
+        if (card == null) {
+            onState(RefundState.Failed(context.getString(R.string.retail_refund_failed, context.getString(R.string.retail_refund_vip_old))))
+            return
+        }
+        onState(RefundState.Processing(context.getString(R.string.retail_refund_vip_working, amount(order))))
+        CoroutineScope(Dispatchers.IO).launch {
+            val why = when (val r = com.goldsky.ssp.payment.VipRepository.refundSale(card, order.ecrRefNum)) {
+                is com.goldsky.ssp.payment.VipRefundResult.Refunded -> null
+                com.goldsky.ssp.payment.VipRefundResult.NotFound -> context.getString(R.string.retail_refund_vip_old)
+                com.goldsky.ssp.payment.VipRefundResult.NetworkError -> context.getString(R.string.retail_refund_online_offline)
+                is com.goldsky.ssp.payment.VipRefundResult.Refused -> r.reason
+            }
+            if (why != null) {
+                withContext(Dispatchers.Main) { onState(RefundState.Failed(context.getString(R.string.retail_refund_failed, why))) }
+                return@launch
+            }
+            finish(context, order, approver, "REFUNDED", "Given back to the member card", R.string.retail_refund_how_vip, onState)
+        }
+    }
 
     private fun online(context: Context, order: OrderEntity, approver: StaffMember, onState: (RefundState) -> Unit) {
         onState(RefundState.Processing(context.getString(R.string.retail_refund_online_working, amount(order))))

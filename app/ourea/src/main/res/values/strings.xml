@@ -113,6 +113,9 @@
     <string name="ourea_card_inactive">This member card has been deactivated</string>
     <string name="ourea_card_not_found">Member card not recognized</string>
     <string name="ourea_card_insufficient">Member card balance insufficient</string>
+    <string name="ourea_card_expired">This member card has expired</string>
+    <string name="ourea_card_daily_limit">Over this member card\'s daily limit</string>
+    <string name="ourea_member_unknown">Couldn\'t confirm the member payment (network). Try the same code again: it won\'t be charged twice.</string>
     <string name="ourea_payment_success">Payment Success</string>
     <string name="ourea_payment_failed">Payment Failed</string>
     <string name="ourea_dine_in">Dine-in</string>

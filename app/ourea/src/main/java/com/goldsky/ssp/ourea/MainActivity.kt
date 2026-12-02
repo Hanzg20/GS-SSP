@@ -524,7 +524,7 @@ class MainActivity : ComponentActivity() {
                             onSubmit = { code ->
                                 showMemberDialog = false
                                 confirmingPayment = null
-                                triggerVipPayment(subtotal, tax, tip, code, orderTicket, ::onPaymentSettled)
+                                triggerVipPayment(subtotal, tax, tip, code, saleLines, orderTicket, ::onPaymentSettled, deliveryExtras(deliveryPay))
                             },
                             onDismiss = { showMemberDialog = false; abandonPay() }
                         )
@@ -822,17 +822,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Member-card payment by manually-entered 6-character code (same
-     * format/regex VipRepository.resolveCardUidByQrCode expects -- see
-     * feature/wash/MainActivity's member-QR-scan path) rather than an NFC
-     * tap: Ourea's wired hardware providers are card-payment terminals, not
-     * membership-card NFC readers, and there's no scanner hardware wired
-     * into this app shell yet -- a barcode-scanner-as-keyboard-input or
-     * staff-typed code both work fine against a plain text field. Tiered
-     * discount logic (PLATINUM/GOLD) mirrors feature/wash's initVipPayment
-     * verbatim, applied to the cart total rather than a single wash price.
+     * Member-card payment by the 6-character member code (typed or scanned as keyboard input; Ourea has no NFC
+     * reader for member cards). Counter sales and delivery collections; a table's check is refused in startPay.
+     *
+     * 2026-12-01: deducted with vip_deduct under this sale's own reference (OUR-VIP-<card uid>-<millis>), so
+     * - a call whose answer was lost is asked again with the SAME reference (once now, and again if the cashier
+     *   retries the same card and amount within 10 minutes) and never takes the money twice;
+     * - the sale can be refunded from the sales list (RefundFlow: vip_refund gives back exactly what it took).
+     * Recorded like a cash sale: its items, the card on the row, a delivery order marked paid, loyalty points.
+     * The old PLATINUM / GOLD discount is gone: get_vip_card_by_uid always answers REGULAR, so it never applied.
      */
-    private fun triggerVipPayment(subtotal: Int, tax: Int, tip: Int, memberCode: String, ticket: com.goldsky.ssp.model.KitchenTicket?, onStateChange: (OureaPaymentUiState) -> Unit) {
+    private fun triggerVipPayment(subtotal: Int, tax: Int, tip: Int, memberCode: String, lines: List<com.goldsky.ssp.model.SaleLine>,
+                                  ticket: com.goldsky.ssp.model.KitchenTicket?, onStateChange: (OureaPaymentUiState) -> Unit, extras: PayExtras? = null) {
         val total = subtotal + tax + tip
         val sn = DeviceRepository.getPersistedDeviceSn() ?: "MOCK_SN"
 
@@ -844,74 +845,68 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Error("Member code not recognized")) }
                 return@launch
             }
-
             val card = VipRepository.getVipCard(cardUid)
             if (card == null || !card.is_active) {
                 withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Error("This member card has been deactivated")) }
                 return@launch
             }
 
-            val discountFactor = when (card.tier) {
-                "PLATINUM" -> 0.85
-                "GOLD" -> 0.90
-                else -> 1.0
-            }
-            val finalTotal = (total * discountFactor).toInt()
-            // Scale the line items by the same factor so subtotal+tax+tip reconciles
-            // exactly with amount/finalTotal on both the transaction record and the
-            // printed receipt -- previously these stayed at the undiscounted subtotal/
-            // tax/tip while amount dropped to the discounted finalTotal, so a receipt
-            // for e.g. a PLATINUM member would show "Subtotal $10.00 + Tax $1.00" but
-            // "Total Due $9.35". discTip absorbs the rounding remainder so the three
-            // lines always sum to exactly finalTotal.
-            val discSubtotal = (subtotal * discountFactor).toInt()
-            val discTax = (tax * discountFactor).toInt()
-            val discTip = finalTotal - discSubtotal - discTax
-
             withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Processing("Authorizing member payment...")) }
-
-            when (val result = VipRepository.deductBalance(cardUid, finalTotal)) {
+            val ref = VipSaleRef.forAttempt(cardUid, total)
+            var result = VipRepository.deduct(cardUid, total, ref)
+            if (result is VipDeductResult.NetworkError) {
+                kotlinx.coroutines.delay(1500)
+                result = VipRepository.deduct(cardUid, total, ref)   // same reference: taken at most once
+            }
+            when (result) {
                 is VipDeductResult.Success -> {
-                    val ref = "OUR-VIP-${cardUid}-" + System.currentTimeMillis()
+                    VipSaleRef.done(ref)
                     TransactionRepository.recordTransaction(
                         this@MainActivity,
                         TransactionRecord(
                             device_sn = sn,
-                            amount = finalTotal,
-                            subtotal_cents = discSubtotal,
-                            tax_cents = discTax,
-                            tip_cents = discTip,
+                            amount = total,
+                            subtotal_cents = subtotal,
+                            tax_cents = tax,
+                            tip_cents = tip,
                             payment_status = "PAID",
                             ecr_ref_num = ref,
                             payment_method = "VIP_CARD",
                             entry_mode = "MANUAL_CODE",
-                            // No transaction_items here: the tier discount scales the
-                            // totals, so undiscounted lines wouldn't add up to them.
+                            vip_card_uid = cardUid,
                             staff_id = StaffRepository.current?.id,
                             staff_name = StaffRepository.current?.name
-                        ).withOrder(ticket)
+                        ).withOrder(ticket).withDiscounts(discountSaleFor(lines))
                     )
-                    val discountMsg = if (finalTotal < total) getString(R.string.ourea_discount_applied, card.tier) else ""
-                    withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Success("Member payment approved$discountMsg", amountCents = finalTotal)) }
+                    TransactionRepository.recordItems(this@MainActivity, ref, sn, lines)
+                    extras?.onPaid?.invoke(ref, "VIP_CARD", tip)
+                    withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Success("Member payment approved", amountCents = total)) }
+                    recordLoyalty(lines, extras, ref)
                     ReceiptPrinterManager.printOrder(this@MainActivity, ticket, ReceiptPrinterManager.ReceiptData(
-                        subtotalCents = discSubtotal,
-                        taxCents = discTax,
-                        tipCents = discTip,
-                        amountCents = finalTotal,
+                        subtotalCents = subtotal,
+                        taxCents = tax,
+                        tipCents = tip,
+                        amountCents = total,
                         refNum = ref,
-                        deviceSn = sn
+                        deviceSn = sn,
+                        lines = lines,
+                        banner = extras?.banner
                     ), DeviceRepository.getPersistedHardwareVendor())
                 }
                 is VipDeductResult.Rejected -> {
+                    VipSaleRef.done(ref)
                     val message = when (result.reason) {
                         "card_inactive" -> getString(R.string.ourea_card_inactive)
                         "card_not_found" -> getString(R.string.ourea_card_not_found)
+                        "card_expired" -> getString(R.string.ourea_card_expired)
+                        "daily_limit_exceeded" -> getString(R.string.ourea_card_daily_limit)
                         else -> getString(R.string.ourea_card_insufficient)
                     }
                     withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Error(message)) }
                 }
                 VipDeductResult.NetworkError -> {
-                    withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Error("Network error -- please try again")) }
+                    // Unknown whether it went through: the same card and amount again reuses this reference.
+                    withContext(Dispatchers.Main) { onStateChange(OureaPaymentUiState.Error(getString(R.string.ourea_member_unknown))) }
                 }
             }
         }

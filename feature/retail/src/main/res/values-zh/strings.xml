@@ -92,6 +92,9 @@
     <string name="retail_refund_cash_action">整单退款：退还现金 %1$s。</string>
     <string name="retail_refund_card_action">整单退款：退 %1$s 到卡上。</string>
     <string name="retail_refund_how_cash">已退还现金</string>
+    <string name="retail_refund_how_vip">已退回会员卡</string>
+    <string name="retail_refund_vip_working">正在把 $%1$s 退回会员卡…</string>
+    <string name="retail_refund_vip_old">这笔会员卡销售是旧版本做的，没有记录编号，请在 Cael 的 VIP 卡里退回</string>
     <string name="retail_refund_reversing">正在撤销 $%1$s…</string>
     <string name="retail_refund_how_reversed">刷卡交易已撤销</string>
     <string name="retail_refund_tap_card">请顾客刷/插这笔交易用的卡</string>

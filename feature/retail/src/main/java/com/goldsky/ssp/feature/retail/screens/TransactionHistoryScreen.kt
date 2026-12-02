@@ -46,9 +46,9 @@ private fun methodLabel(m: String) = when (m) {
     com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD -> stringResource(R.string.retail_method_online); else -> m
 }
 
-/** Whole-sale refund is offered for paid card, cash and Ourea Scan online payments with nothing refunded yet. */
+/** Whole-sale refund is offered for paid card, cash, member card and Ourea Scan online payments with nothing refunded yet. */
 private fun refundable(o: OrderEntity) = o.status == "PAID" && o.refundedCents == 0 &&
-    o.paymentMethod in setOf("CASH", "CREDIT_CARD", "DEBIT_CARD", com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD)
+    o.paymentMethod in setOf("CASH", "CREDIT_CARD", "DEBIT_CARD", "VIP_CARD", com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD)
 
 /** Some items back: paid card / cash sales (not online -- the server refunds those whole), something left. */
 private fun partlyRefundable(o: OrderEntity) = o.status == "PAID" && o.paymentMethod in setOf("CASH", "CREDIT_CARD", "DEBIT_CARD") &&

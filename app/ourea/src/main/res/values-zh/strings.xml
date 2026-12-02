@@ -114,6 +114,9 @@
     <string name="ourea_card_inactive">这张会员卡已停用</string>
     <string name="ourea_card_not_found">无法识别这张会员卡</string>
     <string name="ourea_card_insufficient">会员卡余额不足</string>
+    <string name="ourea_card_expired">这张会员卡已过期</string>
+    <string name="ourea_card_daily_limit">超过这张会员卡的每日限额</string>
+    <string name="ourea_member_unknown">网络问题，没能确认会员卡付款。请用同一个会员码再试一次，不会重复扣款。</string>
     <string name="ourea_payment_success">付款成功</string>
     <string name="ourea_payment_failed">付款失败</string>
     <string name="ourea_dine_in">堂食</string>

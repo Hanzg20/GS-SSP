@@ -95,6 +95,9 @@
         <item quantity="other">%1$d open orders</item>
     </plurals>
     <string name="retail_refund_how_cash">Cash handed back</string>
+    <string name="retail_refund_how_vip">Given back to the member card</string>
+    <string name="retail_refund_vip_working">Giving $%1$s back to the member card…</string>
+    <string name="retail_refund_vip_old">this member sale was made before Ourea kept a reference: give it back in Cael (VIP cards)</string>
     <string name="retail_refund_reversing">Reversing $%1$s...</string>
     <string name="retail_refund_how_reversed">Card sale reversed</string>
     <string name="retail_refund_tap_card">Customer: tap or insert the card used for this sale</string>
