@@ -33,7 +33,7 @@ import { isEmail, savedEmail, saveEmail, loadNuvei, mountNuvei, TipPicker, tipCe
 const callPay = (body) => callFunction('arke-pay', body, { raw: true })
 const ACTIVE = ['AWAITING_PAYMENT', 'NEW', 'ACCEPTED', 'READY', 'OUT_FOR_DELIVERY']
 /** Can still change: under way, or cancelled with the refund not done yet. */
-const changing = (o) => ACTIVE.includes(o.status) || (o.status === 'REJECTED' && !['VOIDED', 'REFUNDED'].includes(o.refund))
+const changing = (o) => ACTIVE.includes(o.status) || (o.status === 'REJECTED' && !['VOIDED', 'REFUNDED', 'VIP_REFUNDED'].includes(o.refund))
 
 /** The orders this device placed (status links), newest first. */
 const myOrders = {
@@ -295,15 +295,17 @@ function CartBody({ lines, subtotal, tax, setQty, footer }) {
  * "Have a coupon?": the store's Cael coupon, checked by the server for this cart (online_coupon_check);
  * the order is placed with it and the server checks it again. [coupon] = {code, discount_cents, tax_cents}.
  */
-function CouponField({ slug, items, coupon, setCoupon }) {
+function CouponField({ slug, items, coupon, setCoupon, mine = [] }) {
   const [open, setOpen] = useState(!!coupon)
   const [code, setCode] = useState(coupon?.code || '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const apply = async () => {
-    if (!code.trim()) return
+  const apply = async (picked) => {
+    const c = (typeof picked === 'string' ? picked : code).trim()
+    if (!c) return
+    if (typeof picked === 'string') setCode(c)
     setBusy(true); setErr(null)
-    const { data, error } = await supabase.rpc('online_coupon_check', { p_slug: slug, p_code: code.trim(), p_items: items })
+    const { data, error } = await supabase.rpc('online_coupon_check', { p_slug: slug, p_code: c, p_items: items })
     setBusy(false)
     if (error) { setErr(AK.errors.offline); return }
     if (!data?.success) { setErr(AK.errors[data?.message] || AK.errors.coupon_unknown); return }
@@ -318,11 +320,34 @@ function CouponField({ slug, items, coupon, setCoupon }) {
       </div>
     )
   }
+  // Signed in: the store's coupons given to this phone number (online_my_wallet), one tap each.
+  const chips = mine.length > 0 && (
+    <div>
+      <h3 className="font-black text-ink mb-2 flex items-center gap-1.5"><Ticket className="w-4 h-4 text-gold-600" />{AK.wallet.myCoupons}</h3>
+      <div className="flex flex-wrap gap-2">
+        {mine.map((k) => (
+          <button key={k.code} onClick={() => apply(k.code)} disabled={busy}
+            className="rounded-xl border border-dashed border-emerald-400 bg-emerald-50 px-3 py-2 text-start">
+            <span className="block font-black text-emerald-800">{k.type === 'PERCENT_OFF' ? AK.wallet.pct(k.value) : AK.wallet.off(money(k.value))}{k.product ? ` · ${k.product}` : ''}</span>
+            <span dir="ltr" className="block text-xs text-ink-mute">{k.code}</span>
+          </button>
+        ))}
+      </div>
+      {err && !open && <p className="mt-1.5 text-sm font-bold text-red-600">{err}</p>}
+    </div>
+  )
   if (!open) {
-    return <button onClick={() => setOpen(true)} className="flex items-center gap-1.5 text-sm font-bold text-sky-700"><Ticket className="w-4 h-4" />{AK.couponAsk}</button>
+    return (
+      <div className="space-y-3">
+        {chips}
+        <button onClick={() => setOpen(true)} className="flex items-center gap-1.5 text-sm font-bold text-sky-700"><Ticket className="w-4 h-4" />{AK.couponAsk}</button>
+      </div>
+    )
   }
   return (
-    <div>
+    <div className="space-y-3">
+      {chips}
+      <div>
       <h3 className="font-black text-ink mb-2 flex items-center gap-1.5"><Ticket className="w-4 h-4 text-gold-600" />{AK.couponTitle}</h3>
       <div className="flex gap-2">
         <input value={code} onChange={(e) => { setCode(e.target.value.slice(0, 40)); setErr(null) }} onKeyDown={(e) => e.key === 'Enter' && apply()}
@@ -332,6 +357,31 @@ function CouponField({ slug, items, coupon, setCoupon }) {
         </button>
       </div>
       {err && <p className="mt-1.5 text-sm font-bold text-red-600">{err}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** The items' tax after a discount spread over every line: the server's rule (online.tax_after_discount), each rate rounded once. */
+function taxAfter(lines, disc) {
+  const base = lines.reduce((t, l) => t + l.unit * l.quantity, 0)
+  const byRate = lines.reduce((m, l) => { const b = l.p?.tax_rate_bps ?? 0; return { ...m, [b]: (m[b] || 0) + l.unit * l.quantity } }, {})
+  return Object.entries(byRate).reduce((t, [b, sum]) => t + Math.round((sum - (base > 0 ? sum * disc / base : 0)) * Number(b) / 10000), 0)
+}
+
+/** Signed in: spend store points here, in whole rewards (online_my_wallet's points). Not with a coupon. */
+function SpendPoints({ rule, rewards, setRewards, max }) {
+  return (
+    <div className="rounded-2xl border border-gold-300 bg-gold-50 p-3">
+      <p className="font-black text-ink flex items-center gap-1.5"><Award className="w-5 h-5 shrink-0 text-gold-700" />{AK.wallet.usePoints(rule.balance)}</p>
+      <p className="text-xs text-slate-600">{AK.pointsRule(rule.reward_points, money(rule.reward_cents))}</p>
+      <div className="mt-2 flex items-center gap-3">
+        <button onClick={() => setRewards(Math.max(0, rewards - 1))} disabled={rewards === 0} aria-label={AK.wallet.less}
+          className="w-10 h-10 rounded-full border border-slate-300 bg-white flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
+        <span className="flex-1 text-center font-black text-ink">{rewards > 0 ? AK.wallet.pointsUse(rewards * rule.reward_points, money(rewards * rule.reward_cents)) : AK.wallet.pointsNone}</span>
+        <button onClick={() => setRewards(Math.min(max, rewards + 1))} disabled={rewards >= max} aria-label={AK.wallet.more}
+          className="w-10 h-10 rounded-full border border-slate-300 bg-white flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
+      </div>
     </div>
   )
 }
@@ -364,7 +414,17 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
   const [error, setError] = useState(null)
   const [session, setSession] = useState(null)
   const [order, setOrder] = useState(null)      // {id, token, subtotal_cents, tax_cents} once placed
-  const [coupon, setCoupon] = useState(null)    // {code, discount_cents, tax_cents} from online_coupon_check
+  const [coupon, setCouponState] = useState(null)    // {code, discount_cents, tax_cents} from online_coupon_check
+  // Signed in at this store: points to spend, my coupons and the VIP balance (online_my_wallet; 2026-12-01_arke_wallet.sql).
+  const login = signedIn.get(slug)
+  const [wallet, setWallet] = useState(null)
+  const [rewards, setRewards] = useState(0)    // whole rewards of points spent on this order
+  const [method, setMethod] = useState('card') // card | vip
+  useEffect(() => {
+    if (!login) return
+    supabase.rpc('online_my_wallet', { p_slug: slug, p_session: login }).then(({ data }) => setWallet(data || null), () => {})
+  }, [slug, login])
+  const setCoupon = (c) => { setCouponState(c); if (c) setRewards(0) }
   const [earn, setEarnState] = useState(() => store.get('arke_points') !== false)
   const setEarn = (v) => { setEarnState(v); store.set('arke_points', v) }
   const items = useMemo(() => lines.map((l) => ({ product_id: l.product_id, option_ids: l.option_ids, note: l.note || null, quantity: l.quantity })), [lines])
@@ -403,7 +463,7 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
     return () => { gone = true; clearTimeout(t) }
   }, [delivery, postal, subtotal, slug])
   // A different address is a different order: one placed for the old address is left to expire.
-  useEffect(() => { if (order && state === 'form') { setOrder(null); clientRef.current = newRef() } }, [addr.line1, addr.unit, postal, when, coupon?.code, earn]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (order && state === 'form') { setOrder(null); clientRef.current = newRef() } }, [addr.line1, addr.unit, postal, when, coupon?.code, earn, rewards]) // eslint-disable-line react-hooks/exhaustive-deps
   const fee = delivery && quote?.ok ? quote.fee : 0
   const feeTax = delivery && quote?.ok ? quote.feeTax : 0
   const addrOk = !delivery || ((addr.line1 || '').trim().length >= 3 && !!quote?.ok)
@@ -413,11 +473,17 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
   const tipCents = tipCentsOf(tip, customTip, subtotal)
   const phoneOk = (info.phone || '').replace(/[^0-9]/g, '').length >= 10
   const whenOk = when !== null || s.open_now
-  const ready = info.name.trim() && phoneOk && addrOk && whenOk && tip !== null && isEmail(email.trim())
-  // With a coupon the items' tax is the server's, worked out after the discount.
-  const disc = coupon?.discount_cents || 0
-  const itemTax = coupon ? coupon.tax_cents : tax
+  // With a coupon the items' tax is the server's, worked out after the discount; with points, the same rule here.
+  const pr = wallet?.points
+  const maxRewards = pr ? Math.max(0, Math.min(Math.floor(pr.balance / pr.reward_points), Math.floor(subtotal / pr.reward_cents))) : 0
+  useEffect(() => { if (rewards > maxRewards) setRewards(maxRewards) }, [maxRewards, rewards])
+  const pointsOff = !coupon && pr ? Math.min(rewards, maxRewards) * pr.reward_cents : 0
+  const disc = coupon ? coupon.discount_cents : pointsOff
+  const itemTax = coupon ? coupon.tax_cents : pointsOff ? taxAfter(lines, pointsOff) : tax
   const due = subtotal - disc + fee + itemTax + feeTax + tipCents
+  const vipOk = !!wallet?.vip && wallet.vip.balance_cents >= due
+  const byVip = method === 'vip' && vipOk
+  const ready = info.name.trim() && phoneOk && addrOk && whenOk && tip !== null && (byVip || isEmail(email.trim()))
 
   const finish = async (id, token) => {
     if (confirmed.current) return
@@ -446,6 +512,7 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
         p_name: info.name.trim(), p_phone: info.phone.trim(), p_note: note.trim() || null, p_client_ref: clientRef.current,
         p_fulfilment: mode, p_address: delivery ? { ...addr, postal } : null, p_scheduled_for: when, p_coupon: coupon?.code || null,
         p_points: !!(s.points && earn),
+        ...(pointsOff > 0 ? { p_session: login, p_rewards: Math.min(rewards, maxRewards) } : {}),
       })
       if (e) { setState('form'); setError(AK.errors.offline); return }
       if (!data?.success) {
@@ -460,6 +527,16 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
       myOrders.add({ token: data.token, store: s.name, slug, at: new Date().toISOString() })
       // Signed in: the order shows on the customer's other devices too (the server checks its phone number).
       if (signedIn.get(slug)) supabase.rpc('online_claim_orders', { p_session: signedIn.get(slug), p_tokens: [data.token] }).then(() => {})
+    }
+    if (byVip) {
+      // The whole order from the VIP balance: paid and at the store in one step, or nothing taken.
+      const v = await callVip({ action: 'pay_order', session: login, token: o.token, tip_cents: tipCents, email: isEmail(email.trim()) ? email.trim() : '', lang: LANG })
+      if (v.status === 'PAID') { onPaid(o.token, v.pickup_code); return }
+      setState('form'); setError(AK.wallet.errors[v.error] || AK.errors[v.error] || AK.errors.failed)
+      if (v.balance_cents != null) setWallet((w) => w && { ...w, vip: { balance_cents: v.balance_cents } })
+      if (v.error === 'order_expired') { setOrder(null); clientRef.current = newRef() }
+      if (v.error && v.error.startsWith('order_') && v.error !== 'order_expired') onPaid(o.token)
+      return
     }
     const r = await callPay({ action: 'open', token: o.token, tip_cents: tipCents, email: email.trim(), lang: LANG })
     if (!r.session_token) {
@@ -522,7 +599,7 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
       <div className="mt-2 pt-2 border-t border-slate-200 space-y-1 text-sm text-slate-600">
         <div className="flex justify-between"><span>{T.subtotal}</span><span className="font-bold">{money(subtotal)}</span></div>
         {delivery && <div className="flex justify-between"><span>{AK.deliveryFee}{quote?.ok && quote.zone ? ` · ${quote.zone}` : ''}</span><span className="font-bold">{quote?.ok ? money(fee) : '—'}</span></div>}
-        {disc > 0 && <div className="flex justify-between text-emerald-700"><span>{AK.discount(coupon.code)}</span><span className="font-bold">−{money(disc)}</span></div>}
+        {disc > 0 && <div className="flex justify-between text-emerald-700"><span>{coupon ? AK.discount(coupon.code) : AK.wallet.pointsLine(Math.min(rewards, maxRewards) * pr.reward_points)}</span><span className="font-bold">−{money(disc)}</span></div>}
         <div className="flex justify-between"><span>{T.taxActual}</span><span className="font-bold">{money(itemTax + feeTax)}</span></div>
         {tip !== null && tipCents > 0 && <div className="flex justify-between"><span>{T.tipTitle}</span><span className="font-bold">{money(tipCents)}</span></div>}
         <div className="flex justify-between text-base font-black text-ink pt-1"><span>{T.total}</span><span>{money(due)}</span></div>
@@ -615,9 +692,24 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
             className="w-full px-4 py-3 rounded-xl border border-slate-300" />
         </div>
         <TipPicker T={T} basis={subtotal} tip={tip} setTip={setTip} customTip={customTip} setCustomTip={setCustomTip} />
-        <CouponField slug={slug} items={items} coupon={coupon} setCoupon={setCoupon} />
+        {rewards === 0 && <CouponField slug={slug} items={items} coupon={coupon} setCoupon={setCoupon} mine={wallet?.coupons || []} />}
+        {pr && !coupon && maxRewards > 0 && <SpendPoints rule={pr} rewards={Math.min(rewards, maxRewards)} setRewards={setRewards} max={maxRewards} />}
         {s.points && <PointsField rule={s.points} base={subtotal - disc} earn={earn} setEarn={setEarn} />}
-        <EmailField T={T} email={email} setEmail={setEmail} />
+        {wallet?.vip && (
+          <div>
+            <h3 className="font-black text-ink mb-2">{AK.wallet.payWith}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => setMethod('card')} aria-pressed={!byVip}
+                className={`p-3 rounded-2xl border font-black text-start ${!byVip ? 'bg-gold-50 border-gold-500 border-2' : 'bg-white border-slate-300'}`}>{AK.wallet.card}</button>
+              <button onClick={() => setMethod('vip')} disabled={!vipOk} aria-pressed={byVip}
+                className={`p-3 rounded-2xl border text-start disabled:opacity-50 ${byVip ? 'bg-gold-50 border-gold-500 border-2' : 'bg-white border-slate-300'}`}>
+                <span className="block font-black">{AK.wallet.vip}</span>
+                <span className="block text-xs font-bold text-gold-800">{vipOk ? AK.wallet.balance(money(wallet.vip.balance_cents)) : AK.wallet.short(money(wallet.vip.balance_cents))}</span>
+              </button>
+            </div>
+          </div>
+        )}
+        <EmailField T={byVip ? { ...T, emailHint: AK.wallet.emailVip } : T} email={email} setEmail={setEmail} />
       </div>
     )
   }
@@ -631,7 +723,8 @@ function Checkout({ slug, menu, mode, lines, subtotal, tax, onEdit, onClose, onP
           : delivery && !addrOk ? (quote && !quote.checking && !quote.ok ? quote.msg : AK.fillAddress)
           : !info.name.trim() || !phoneOk ? AK.fillInfo
           : tip === null ? T.chooseTip
-          : !isEmail(email.trim()) ? T.enterEmail
+          : !byVip && !isEmail(email.trim()) ? T.enterEmail
+          : byVip ? AK.wallet.payVip(money(due))
           : AK.payAndOrder(money(due))}
       </button>
       <PolicyLinks slug={slug} className="mt-2" />
@@ -1147,10 +1240,11 @@ function OrderPage({ token }) {
             <div className="mt-2 pt-2 border-t border-slate-200 space-y-1 text-sm text-slate-600">
               <div className="flex justify-between"><span>{T.subtotal}</span><span className="font-bold">{money(o.subtotal_cents)}</span></div>
               {o.delivery_fee_cents > 0 && <div className="flex justify-between"><span>{AK.deliveryFee}</span><span className="font-bold">{money(o.delivery_fee_cents)}</span></div>}
-              {o.discount_cents > 0 && <div className="flex justify-between text-emerald-700"><span>{AK.discount(o.coupon_code || '')}</span><span className="font-bold">−{money(o.discount_cents)}</span></div>}
+              {o.discount_cents > 0 && <div className="flex justify-between text-emerald-700"><span>{o.points_redeemed ? AK.wallet.pointsLine(o.points_redeemed) : AK.discount(o.coupon_code || '')}</span><span className="font-bold">−{money(o.discount_cents)}</span></div>}
               <div className="flex justify-between"><span>{T.taxActual}</span><span className="font-bold">{money(o.tax_cents)}</span></div>
               {o.tip_cents > 0 && <div className="flex justify-between"><span>{T.tipTitle}</span><span className="font-bold">{money(o.tip_cents)}</span></div>}
               <div className="flex justify-between text-lg font-black text-ink pt-1"><span>{T.total}</span><span>{money(o.total_cents)}</span></div>
+              {o.paid_with === 'VIP' && <p className="text-sm font-bold text-gold-800">{AK.wallet.paidVip}</p>}
             </div>
             {o.note && <p className="mt-2 text-xs text-ink-mute italic">* {o.note}</p>}
           </div>

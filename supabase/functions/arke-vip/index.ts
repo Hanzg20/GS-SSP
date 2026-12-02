@@ -6,12 +6,15 @@
 //   open    {slug, session, plan_id, email} -> the Nuvei session the phone renders
 //   confirm {session, id}  -> PAID (+ balance) / FAILED / PENDING / REVIEW
 //   cancel  {session, id}  -> closed without paying
+//   pay_order {session, token, tip_cents, email?, lang} -> pays an Arke order (its link token) from the account's VIP
+//           balance: PAID + pickup_code + balance, or why not (2026-12-01_arke_wallet.sql; one database transaction)
 // The card is credited only after Nuvei confirmed the payment to the server (getPaymentStatus here, once per
 // payment, or arke-vip-dmn) -- never on the phone's word.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { corsHeaders } from "../_shared/cors.ts";
 import { getPaymentStatus, isEmail, loadAccount, openOrder, toAmount } from "../_shared/nuvei-checkout.ts";
+import { inBackground, mailAndRecord } from "../_shared/arke-mail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -95,6 +98,20 @@ async function confirm(supabase: Supabase, session: string, id: string): Promise
   return json({ status: "PENDING" });
 }
 
+async function payOrder(supabase: Supabase, session: string, token: string, tipCents: number, email: string, lang: string): Promise<Response> {
+  if (!token || token.length > 64 || !Number.isInteger(tipCents)) return json({ error: "bad_request" }, 400);
+  if (email && !isEmail(email)) return json({ error: "bad_email" }, 400);
+  const paid = await rpc(supabase, "online_vip_pay_order", {
+    p_session: session, p_token: token, p_tip_cents: tipCents, p_email: email || null, p_lang: lang || null,
+  });
+  if (!paid?.success) {
+    const status = paid?.message === "signed_out" ? 401 : 409;
+    return json({ error: paid?.message ?? "failed", ...(paid?.balance_cents != null ? { balance_cents: paid.balance_cents } : {}) }, status);
+  }
+  if (paid.mail && paid.payment_id) inBackground(mailAndRecord(supabase, paid.payment_id, paid.mail));
+  return json({ status: "PAID", pickup_code: paid.pickup_code, balance_cents: paid.balance_cents });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -118,6 +135,9 @@ Deno.serve(async (req: Request) => {
           typeof body.plan_id === "string" ? body.plan_id : "", typeof body.email === "string" ? body.email.trim() : "");
       case "confirm":
         return id ? await confirm(supabase, session, id) : json({ error: "bad_request" }, 400);
+      case "pay_order":
+        return await payOrder(supabase, session, typeof body.token === "string" ? body.token : "", Number(body.tip_cents ?? 0),
+          typeof body.email === "string" ? body.email.trim() : "", typeof body.lang === "string" ? body.lang.slice(0, 5) : "");
       case "cancel": {
         if (!id) return json({ error: "bad_request" }, 400);
         const p = await rpc(supabase, "online_vip_get", { p_id: id, p_session: session, p_claim: false });

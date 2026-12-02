@@ -23,6 +23,7 @@ import { Signature } from './shared.jsx'
 
 const UPDATED = '2026-11-19'
 const UPDATED_LOGIN = '2026-12-01'   // the privacy policy of a store with sign-in
+const UPDATED_REFUND = '2026-12-01'  // the refund policy: VIP balance and points spent come back (2026-12-01_arke_wallet.sql)
 
 const zh = {
   back: '返回菜单', updated: (d) => `更新日期：${d}`, contact: '联系店家', loading: '正在加载…', bad: '找不到这家店',
@@ -82,12 +83,13 @@ const zh = {
       ['钱什么时候回来', [
         '当天取消的：付款直接撤销，不会扣款（银行可能暂时显示一笔待处理金额，几天内消失）。',
         '其他情况：退回到原来的卡上，一般 3–10 个工作日到账，视发卡行而定。',
+        '用店家 VIP 余额付的款：马上退回 VIP 余额。',
       ]],
       ['店家接单以后', [
         '店家接单后就开始做了，网上不能再取消。',
         `要改单、取消，或者订单有问题（漏了、拿错、质量问题），请尽快打电话给店家${s.phone ? `（${s.phone}）` : ''}，由店家决定怎么处理，比如重做或退款。`,
       ]],
-      ...(s.points ? [['积分', ['订单取消后，这笔订单的积分会被收回。']]] : []),
+      ...(s.points ? [['积分', ['订单取消后，这笔订单的积分会被收回；用来抵扣的积分会退回。']]] : []),
     ],
   },
 }
@@ -150,12 +152,13 @@ const en = {
       ['When the money shows', [
         'Cancelled the same day: the payment is cancelled and you are not charged (your bank may show a pending amount for a few days).',
         'Otherwise: refunded to the same card, usually within 3–10 business days, depending on your bank.',
+        'Paid with the store’s VIP balance: it goes back to that balance at once.',
       ]],
       ['After the store accepts', [
         'Once the store accepts, it starts preparing your order, so it can no longer be cancelled online.',
         `To change or cancel it, or if something is wrong (missing or wrong items, quality), call the store as soon as you can${s.phone ? ` at ${s.phone}` : ''}. The store decides how to fix it, for example by remaking the item or giving a refund.`,
       ]],
-      ...(s.points ? [['Points', ['Points earned on an order that is cancelled are removed.']]] : []),
+      ...(s.points ? [['Points', ['Points earned on an order that is cancelled are removed; points you spent on it come back.']]] : []),
     ],
   },
 }
@@ -218,12 +221,13 @@ const fr = {
       ['Quand l’argent revient', [
         'Annulée le jour même : le paiement est annulé et vous n’êtes pas débité (votre banque peut afficher un montant en attente quelques jours).',
         'Sinon : remboursée sur la même carte, généralement sous 3 à 10 jours ouvrables selon votre banque.',
+        'Payé avec le solde VIP du commerce : le montant y est remis aussitôt.',
       ]],
       ['Après l’acceptation', [
         'Une fois la commande acceptée, le commerce commence à la préparer : elle ne peut plus être annulée en ligne.',
         `Pour la modifier ou l’annuler, ou en cas de problème (article manquant ou erroné, qualité), appelez le commerce dès que possible${s.phone ? ` au ${s.phone}` : ''}. Le commerce décide de la solution, par exemple refaire l’article ou rembourser.`,
       ]],
-      ...(s.points ? [['Points', ['Les points d’une commande annulée sont retirés.']]] : []),
+      ...(s.points ? [['Points', ['Les points d’une commande annulée sont retirés; les points utilisés pour la payer vous sont rendus.']]] : []),
     ],
   },
 }
@@ -286,12 +290,13 @@ const ar = {
       ['متى يعود المال', [
         'إذا أُلغي في اليوم نفسه: تُلغى الدفعة ولا يُخصم منك شيء (قد يظهر مبلغ معلّق لبضعة أيام).',
         'غير ذلك: يُعاد إلى البطاقة نفسها، عادةً خلال 3–10 أيام عمل حسب البنك.',
+        'إذا دفعت من رصيد VIP للمتجر: يُعاد المبلغ إلى الرصيد فورًا.',
       ]],
       ['بعد قبول المتجر', [
         'بعد أن يقبل المتجر طلبك يبدأ تحضيره، فلا يمكن إلغاؤه عبر الإنترنت.',
         `لتعديله أو إلغائه، أو إذا كانت هناك مشكلة (صنف ناقص أو خاطئ، الجودة)، اتصل بالمتجر في أقرب وقت${s.phone ? ` على ${s.phone}` : ''}. يقرّر المتجر طريقة الحل، مثل إعادة تحضير الصنف أو استرداد المبلغ.`,
       ]],
-      ...(s.points ? [['النقاط', ['تُزال نقاط الطلب الملغى.']]] : []),
+      ...(s.points ? [['النقاط', ['تُزال نقاط الطلب الملغى، وتُعاد إليك النقاط التي استخدمتها فيه.']]] : []),
     ],
   },
 }
@@ -361,7 +366,7 @@ export default function ArkePolicy({ slug, page }) {
             {s.address && <p className="flex items-start gap-2 text-sm text-ink-soft mt-1"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-gold-700" />{s.address}</p>}
             {s.phone && <a href={`tel:${s.phone.replace(/[^0-9+]/g, '')}`} className="flex items-center gap-2 text-sm font-black text-sky-700 mt-1"><Phone className="w-4 h-4" />{s.phone}</a>}
           </section>
-          <p className="mt-6 text-xs text-ink-mute">{P.updated(kind === 'privacy' && s.login ? UPDATED_LOGIN : UPDATED)}</p>
+          <p className="mt-6 text-xs text-ink-mute">{P.updated(kind === 'privacy' && s.login ? UPDATED_LOGIN : kind === 'refund' ? UPDATED_REFUND : UPDATED)}</p>
         </div>
         <PolicyLinks slug={slug} className="mt-6" />
         <Signature product="Arke" className="mt-3 mb-4" />

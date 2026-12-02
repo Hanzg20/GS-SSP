@@ -1,6 +1,7 @@
 // Gives back the money of an Arke order that is REJECTED: voided at Nuvei while not settled, refunded once it is.
 // One path for the desk's refund (arke-pay-refund) and the automatic one (arke-sweep):
 // online_refund_begin (PAID -> REFUNDING, only one caller wins) -> Nuvei -> online_refund_done / online_refund_abort.
+// A VIP-balance payment is given back inside online_refund_begin itself (answers done: true), no Nuvei.
 // docs/migrations/2026-11-16_arke_online_orders.sql, 2026-11-19_arke_accept_deadline.sql.
 
 import { loadAccount, voidOrRefund } from "./nuvei-checkout.ts";
@@ -17,6 +18,8 @@ export async function refundRejectedOrder(supabase: any, orgId: string, orderId:
     return { ok: false, error: "failed", httpStatus: 500 };
   }
   if (!begun?.success) return { ok: false, error: begun?.message ?? "failed", httpStatus: 409 };
+  // Paid with the VIP balance: the database already put it back on the card (2026-12-01_arke_wallet.sql).
+  if (begun.done) return { ok: true, status: begun.status, transactionId: begun.transaction_id };
 
   const abort = (reason: string) => supabase.rpc("online_refund_abort", { p_id: begun.id, p_reason: reason });
   const account = await loadAccount(supabase, begun.acquirer_account_id);
