@@ -15,6 +15,9 @@
    - 要做：真店账户做 $0.10 实测；评估接 Apple Pay / Google Pay。
 4. **开店录入太费劲**
    - 要做：Cael "拍菜单照片 → AI 识别出菜名、价格、分类"，老板确认即可；桌码海报一键生成 PDF（店名、桌号、小海狸、"扫码点餐"）。
+   - 2026-12-02 已做：Cael 商品页"从菜单照片导入"（`supabase/functions/menu-photo`，只读不写；最多 6 张，逐行核对后才保存，
+     同名商品默认不勾、缺价格不能保存、默认 HST）。模型：Groq `qwen/qwen3.8-27b`（免费额度，忙时 Cael 等 20 秒自动重读），
+     设了 `ANTHROPIC_API_KEY` 就用 Claude Haiku。桌码卡已能在 Cael 桌台页批量打印。还没做：加料 / 选项（modifier_groups）不导入。
 
 ## 二、帮老板赚钱
 

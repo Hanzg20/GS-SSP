@@ -115,6 +115,11 @@ verify_jwt = true
 # is_sys_admin() as the caller before testing / saving a store's Nuvei account.
 verify_jwt = true
 
+[functions.menu-photo]
+# Default (true): Cael's signed-in users. The function then asks, as the caller, whether they may edit
+# that store's products (the products RLS rule) before a model reads the menu photo. Writes nothing.
+verify_jwt = true
+
 [functions.scan-assistant]
 # Called by customers' phones from the Ourea Scan page (web/ourea-scan), who
 # have no Supabase login: the table's QR secret in the body is the credential
