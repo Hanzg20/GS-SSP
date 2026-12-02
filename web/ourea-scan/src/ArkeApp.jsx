@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { Plus, Minus, X, ChevronRight, ChevronDown, Loader2, Phone, MapPin, Clock, CheckCircle2, AlertTriangle, ClipboardList,
-  Globe, Check, Search, ShieldAlert, ShoppingBag, ChefHat, PackageCheck, XCircle, Store, Bike, CalendarClock, RotateCcw, Ticket, Award, Star } from 'lucide-react'
+  Globe, Check, Search, ShieldAlert, ShoppingBag, ChefHat, PackageCheck, XCircle, Store, Bike, CalendarClock, RotateCcw, Ticket, Award, Star, CreditCard } from 'lucide-react'
 import { T, LANG, LANGS, pickLang, dishName } from './i18n.js'
 import { AK } from './arke-i18n.js'
 import { supabase, callFunction, money, store, newRef } from './lib.js'
@@ -770,6 +770,154 @@ function SignIn({ slug, onDone }) {
   )
 }
 
+const callVip = (body) => callFunction('arke-vip', body, { raw: true })
+
+/**
+ * Signed in: the store's VIP card -- its member code and balance, and buying / topping it up on Nuvei's form (arke-vip).
+ * Shown only when the store sells it online (online_my_vip answers). Loaded only on Nuvei's server-side word.
+ * docs/migrations/2026-12-01_arke_vip_online.sql
+ */
+function VipCard({ slug, session, onSignedOut }) {
+  const [vip, setVip] = useState(null)
+  const [plan, setPlan] = useState(null)
+  const [email, setEmail] = useState(savedEmail)
+  const [state, setState] = useState('pick')   // pick | opening | paying | confirming | done | failed | review | pending
+  const [error, setError] = useState(null)
+  const [pay, setPay] = useState(null)         // the opened Nuvei session
+  const [balance, setBalance] = useState(null) // after a load
+  const confirmed = useRef(false)
+  const before = useRef(null)                  // the balance when the payment opened
+  const read = useCallback(async () => {
+    try {
+      const { data, error: e } = await supabase.rpc('online_my_vip', { p_slug: slug, p_session: session })
+      if (!e) setVip(data)
+      return e ? undefined : data
+    } catch { return undefined }
+  }, [slug, session])
+  useEffect(() => { read() }, [read])
+  useEffect(() => { if (vip?.can_buy) loadNuvei().catch(() => {}) }, [vip?.can_buy])
+
+  const finish = async (id) => {
+    if (confirmed.current) return
+    confirmed.current = true
+    setState('confirming')
+    for (let i = 0; i < 20; i++) {
+      const r = await callVip({ action: 'confirm', session, id })
+      if (r.status === 'PAID') { setBalance(r.balance_cents); setState('done'); read(); return }
+      if (r.status === 'FAILED') { setState('failed'); return }
+      if (r.status === 'REVIEW') { setState('review'); return }
+      await new Promise((ok) => setTimeout(ok, 3000))
+    }
+    setState('pending')
+  }
+  const open = async () => {
+    setError(null); confirmed.current = false
+    saveEmail(email.trim())
+    setState('opening')
+    before.current = vip?.card?.balance_cents ?? 0
+    const r = await callVip({ action: 'open', slug, session, plan_id: plan.id, email: email.trim() })
+    if (!r.session_token) {
+      setState('pick'); setError(AK.vip.errors[r.error] || AK.vip.errors.failed)
+      if (r.error === 'signed_out') onSignedOut()
+      if (r.error === 'plan_gone' || r.error === 'card_inactive') { setPlan(null); read() }
+      return
+    }
+    try { await loadNuvei() } catch {
+      callVip({ action: 'cancel', session, id: r.id })
+      setState('pick'); setError(AK.vip.errors.offline)
+      return
+    }
+    setPay(r); setState('paying')
+  }
+  useEffect(() => {
+    if (state !== 'paying' || !pay || !window.checkout) return
+    mountNuvei(pay, T, {
+      onApproved: () => finish(pay.id),
+      onCancelled: () => { callVip({ action: 'cancel', session, id: pay.id }); setPay(null); setState('pick') },
+    })
+  }, [state, pay]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Nuvei's form may end on an error while its notification loads the card: the balance going up is our server's word.
+  useEffect(() => {
+    if (!pay || !['paying', 'failed', 'pending'].includes(state)) return
+    let gone = false
+    const id = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return
+      const v = await read()
+      if (!gone && v?.card && v.card.balance_cents >= (before.current ?? 0) + pay.amount_cents) { gone = true; setBalance(v.card.balance_cents); setState('done') }
+    }, 4000)
+    return () => { gone = true; clearInterval(id) }
+  }, [state, pay, read])
+
+  // Nothing to show: no card and nothing to buy.
+  if (!vip || (!vip.card && !(vip.can_buy && vip.plans.length > 0))) return null
+  const card = vip.card
+  const reset = () => { setPay(null); setPlan(null); setState('pick'); setError(null) }
+  let body
+  if (state === 'paying') {
+    body = (
+      <div className="mt-3">
+        <p className="font-black text-ink mb-2">{AK.vip.payTitle(money(pay.amount_cents), money(pay.amount_cents + pay.bonus_cents))}</p>
+        <div id="nuvei-checkout" className="min-h-[320px]" />
+        <button onClick={() => { callVip({ action: 'cancel', session, id: pay.id }); reset() }} className="mt-2 text-sm font-black text-sky-700">{T.cancel}</button>
+      </div>
+    )
+  } else if (['confirming', 'done', 'failed', 'review', 'pending'].includes(state)) {
+    body = (
+      <div className="mt-3 py-4 flex flex-col items-center text-center gap-3">
+        {state === 'confirming' ? <Loader2 className="w-10 h-10 text-slate-400 animate-spin" />
+          : state === 'done' ? <CheckCircle2 className="w-10 h-10 text-emerald-600" /> : <AlertTriangle className="w-10 h-10 text-amber-500" />}
+        <p role="status" className="font-bold text-ink">{state === 'confirming' ? T.confirming : state === 'done' ? AK.vip.done(money(balance ?? card?.balance_cents ?? 0))
+          : state === 'failed' ? T.payFailed : state === 'review' ? AK.vip.review : AK.vip.pending}</p>
+        {state !== 'confirming' && <button onClick={reset} className="btn-gold px-6 py-2.5 rounded-2xl">{state === 'failed' ? T.retry : 'OK'}</button>}
+      </div>
+    )
+  } else if (vip.can_buy && vip.plans.length > 0) {
+    body = (
+      <div className="mt-3 space-y-3">
+        <p className="font-black text-ink">{card ? AK.vip.buy : AK.vip.first}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {vip.plans.map((p) => (
+            <button key={p.id} onClick={() => setPlan(p)} aria-pressed={plan?.id === p.id}
+              className={`relative p-3 rounded-2xl border text-start ${plan?.id === p.id ? 'bg-gold-50 border-gold-500 border-2' : 'bg-white border-slate-300'}`}>
+              {p.popular && <span className="absolute -top-2 end-2 text-[11px] font-black bg-ink text-white rounded-full px-2">{AK.vip.popular}</span>}
+              <span className="block font-black text-ink">{AK.vip.pay(money(p.amount_cents))}</span>
+              <span className="block text-sm font-bold text-gold-800">{AK.vip.get(money(p.amount_cents + p.bonus_cents))}</span>
+              {p.bonus_cents > 0 && <span className="block text-xs text-emerald-700 font-bold">{AK.vip.bonus(money(p.bonus_cents))}</span>}
+            </button>
+          ))}
+        </div>
+        {plan && <EmailField T={{ ...T, emailHint: AK.vip.emailHint }} email={email} setEmail={setEmail} />}
+        {error && <p role="alert" className="text-sm font-bold text-red-600">{error}</p>}
+        {plan && (
+          <button onClick={open} disabled={state === 'opening' || !isEmail(email.trim())} className="btn-gold w-full py-3 rounded-2xl flex items-center justify-center gap-2">
+            {state === 'opening' && <Loader2 className="w-5 h-5 animate-spin" />}{AK.vip.payTitle(money(plan.amount_cents), money(plan.amount_cents + plan.bonus_cents))}</button>
+        )}
+        <p className="text-xs text-ink-mute">{AK.vip.terms}</p>
+      </div>
+    )
+  }
+  return (
+    <section className="bg-white rounded-3xl shadow-card p-4">
+      <h2 className="font-black text-ink flex items-center gap-2"><CreditCard className="w-5 h-5 shrink-0 text-gold-700" />{AK.vip.title}</h2>
+      {card ? (
+        <div className="mt-3 rounded-2xl bg-ink text-white p-4 flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs opacity-80">{AK.vip.code}</p>
+            <p dir="ltr" className="font-black text-3xl tracking-[0.25em]">{card.code}</p>
+          </div>
+          <div className="text-end shrink-0">
+            <p className="text-xs opacity-80">{AK.vip.balance}</p>
+            <p className="font-black text-2xl text-gold-300">{money(card.balance_cents)}</p>
+          </div>
+        </div>
+      ) : <p className="mt-2 text-sm text-ink-soft">{AK.vip.none}</p>}
+      {card && !card.active && <p role="alert" className="mt-2 text-sm font-bold text-red-600">{AK.vip.stopped}</p>}
+      {card && card.active && <p className="mt-2 text-xs text-ink-mute">{AK.vip.use}</p>}
+      {body}
+    </section>
+  )
+}
+
 /**
  * The orders this browser placed (the saved links are the credential) and, signed in at this store, the account's
  * (online_my_account): under way first, then earlier ones.
@@ -863,6 +1011,7 @@ function OrdersPage({ slug }) {
             <button onClick={signOut} className="shrink-0 text-sm font-black text-sky-700">{AK.login.out}</button>
           </div>
         )}
+        {account && <VipCard slug={slug} session={token} onSignedOut={loadAccount} />}
         {group(AK.ordersNow, now)}
         {slug && !token && loginOn && <SignIn slug={slug} onDone={(t) => { signedIn.set(slug, t); setToken(t) }} />}
         {group(AK.ordersPast, past)}
