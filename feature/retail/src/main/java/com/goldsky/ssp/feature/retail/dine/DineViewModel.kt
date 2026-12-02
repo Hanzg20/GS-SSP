@@ -37,6 +37,12 @@ class DineViewModel : ViewModel() {
     /** Bumped when a new QR order arrives, so the screen can chime once. */
     var scanArrivals by mutableStateOf(0)
         private set
+    /** Bumped every [REMIND_EVERY_MS] while a QR order has waited for a server longer than [REMIND_AFTER_MS]. */
+    var scanReminders by mutableStateOf(0)
+        private set
+    /** When this terminal first saw each QR order waiting for a server (its own clock: no clock skew). */
+    private val waitingSince = mutableMapOf<String, Long>()
+    private var lastReminder = 0L
     /** Customers calling a server from the table QR, oldest first (open on every terminal until one taps "on my way"). */
     var serviceCalls by mutableStateOf<List<DineRepository.ServiceCall>>(emptyList())
         private set
@@ -100,6 +106,7 @@ class DineViewModel : ViewModel() {
             floor = f.tables
             if (f.scanPending.any { new -> scanPending.none { it.id == new.id } }) scanArrivals++
             scanPending = f.scanPending
+            remindWaiting(f.scanPending)
             acceptApproved(f.scanPending)
             if (f.serviceCalls.any { new -> serviceCalls.none { it.id == new.id } }) callArrivals++
             serviceCalls = f.serviceCalls
@@ -111,6 +118,14 @@ class DineViewModel : ViewModel() {
                 check = if (fresh.check.isOpen) fresh else null
             }
         }
+    }
+
+    /** A QR order nobody has confirmed for a while: chime again (every 30 s), so a busy floor doesn't leave a table waiting. */
+    private fun remindWaiting(pending: List<DineRepository.ScanOrder>, now: Long = android.os.SystemClock.elapsedRealtime()) {
+        val waiting = pending.filter { it.approved_at == null }.map { it.id }.toSet()
+        waitingSince.keys.retainAll(waiting)
+        waiting.forEach { waitingSince.getOrPut(it) { now } }
+        if (scanReminderDue(waitingSince.values, lastReminder, now)) { lastReminder = now; scanReminders++ }
     }
 
     /** New online payments become notices (newest first); the first read only learns what was there. */
@@ -392,3 +407,12 @@ data class CheckPay(
         )
     }
 }
+
+/** A QR order has waited for a server this long: the floor chimes again. */
+const val REMIND_AFTER_MS = 2 * 60 * 1000L
+/** ... and again every this long while one still waits. */
+const val REMIND_EVERY_MS = 30 * 1000L
+
+/** True when some order has waited past [REMIND_AFTER_MS] and the last reminder is at least [REMIND_EVERY_MS] old. */
+fun scanReminderDue(waitingSince: Collection<Long>, lastReminder: Long, now: Long): Boolean =
+    waitingSince.any { now - it >= REMIND_AFTER_MS } && (lastReminder == 0L || now - lastReminder >= REMIND_EVERY_MS)

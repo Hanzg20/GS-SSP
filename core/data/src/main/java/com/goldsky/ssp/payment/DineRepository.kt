@@ -347,8 +347,20 @@ object DineRepository {
     suspend fun rejectScan(orderId: String, staffName: String?, reason: String?): Result =
         call("dine_reject_scan", RejectParams(orderId, staffName, reason))
 
-    @Serializable data class Settings(val scan_auto_kitchen: Boolean = true)
+    /**
+     * [scan_kitchen_mode] (2026-12-01_scan_first_round_confirm.sql): AUTO = QR orders straight to the kitchen,
+     * FIRST_ROUND = a server confirms until the table has an open check, CONFIRM = a server confirms every one.
+     * Null from a server without it: [scan_auto_kitchen] then says AUTO or CONFIRM.
+     */
+    @Serializable data class Settings(val scan_auto_kitchen: Boolean = true, val scan_kitchen_mode: String? = null) {
+        val mode: String get() = scan_kitchen_mode ?: if (scan_auto_kitchen) KITCHEN_AUTO else KITCHEN_CONFIRM
+    }
     @Serializable private data class AutoKitchenParams(val p_on: Boolean, val p_staff_name: String?)
+    @Serializable private data class KitchenModeParams(val p_mode: String, val p_staff_name: String?)
+
+    const val KITCHEN_AUTO = "AUTO"
+    const val KITCHEN_FIRST_ROUND = "FIRST_ROUND"
+    const val KITCHEN_CONFIRM = "CONFIRM"
 
     /** The store's dine-in settings (dine.settings); null when the cloud can't be reached. */
     suspend fun settings(): Settings? = withContext(Dispatchers.IO) {
@@ -363,6 +375,10 @@ object DineRepository {
     /** QR orders straight to the kitchen (the first terminal on the floor accepts and prints them), or wait for staff. */
     suspend fun setScanAutoKitchen(on: Boolean, staffName: String?): Result =
         call("dine_set_scan_auto_kitchen", AutoKitchenParams(on, staffName))
+
+    /** How QR orders reach the kitchen ([KITCHEN_AUTO] / [KITCHEN_FIRST_ROUND] / [KITCHEN_CONFIRM]). */
+    suspend fun setScanKitchenMode(mode: String, staffName: String?): Result =
+        call("dine_set_scan_kitchen_mode", KitchenModeParams(mode, staffName))
 
     @Serializable private data class AckCallParams(val p_id: String, val p_staff_name: String?)
 

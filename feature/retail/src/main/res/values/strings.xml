@@ -270,6 +270,13 @@
     <string name="call_ack">On my way</string>
     <string name="scan_auto_kitchen">QR orders go straight to the kitchen</string>
     <string name="scan_auto_kitchen_hint">Off: a server accepts each QR order first. On: the first terminal showing the floor accepts it and prints the kitchen ticket.</string>
+    <string name="scan_kitchen_mode">QR orders to the kitchen</string>
+    <string name="scan_kitchen_first_round">A server confirms the first round</string>
+    <string name="scan_kitchen_first_round_hint">A table\'s first QR order waits for a server; once the table is open, more orders go straight to the kitchen. Billed or paid: the next order waits again.</string>
+    <string name="scan_kitchen_auto">Straight to the kitchen</string>
+    <string name="scan_kitchen_auto_hint">Every QR order: the first terminal showing the floor accepts it and prints the ticket.</string>
+    <string name="scan_kitchen_confirm">A server confirms every order</string>
+    <string name="scan_kitchen_confirm_hint">Each QR order waits on the floor until a server accepts it.</string>
     <string name="scan_dialog_title">QR orders (%1$d)</string>
     <string name="scan_table">Table %1$s</string>
     <string name="scan_note">Note: %1$s</string>

@@ -69,7 +69,7 @@ app/ourea      -- Desktop POS, first real build 2026-08-27 (see `docs/system_arc
                   states, sticky category tabs / search / allergy filter, order progress, call a server (`dine.service_calls`,
                   floor banner + "On my way"), dish photos and translated names from Cael (`attributes.image_url` / `name_i18n`).
                   Table ordering (2026-11-08, Chowbus-style): door screen, the table's order first, ONE shared cart per table
-                  (`dine.scan_cart_items`, `scan_cart_rev` guard), per-store "straight to the kitchen" (`dine.settings`, default ON since 2026-11-08).
+                  (`dine.scan_cart_items`, `scan_cart_rev` guard), per-store kitchen way (`dine.settings.scan_kitchen_mode`, 2026-12-01: FIRST_ROUND default -- a server confirms a table's first QR order, later ones go straight while the table has an OPEN check; AUTO / CONFIRM; `docs/migrations/2026-12-01_scan_first_round_confirm.sql`; the floor re-chimes every 30 s for an order waiting over 2 min).
                   One-sentence ordering (2026-11-08): `scan-assistant` action `order` -> lines on Beaver's AI card (`src/ai.jsx`,
                   the look for everything AI says), cart only on the customer's "Add all"; never a dish that isn't on the menu.
                   Table picks / enough-not-too-much (2026-11-08): party size + spice at the door, `plan` start (first round) and

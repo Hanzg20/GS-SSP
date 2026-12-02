@@ -110,6 +110,16 @@ fun DineFloor(dine: DineViewModel, staffId: String?, staffName: String?, modifie
             com.goldsky.ssp.common.FeedbackManager.vibrate(context, 300)
         }
     }
+    // A QR order still waiting for a server after 2 minutes: the order chime again, every 30 s while it waits.
+    LaunchedEffect(dine.scanReminders) {
+        if (dine.scanReminders > 0) {
+            runCatching {
+                android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90)
+                    .startTone(android.media.ToneGenerator.TONE_PROP_ACK, 400)
+            }
+            com.goldsky.ssp.common.FeedbackManager.vibrate(context, 300)
+        }
+    }
     // A customer calling a server: a longer, two-tone chime so it isn't mistaken for an order.
     LaunchedEffect(dine.callArrivals) {
         if (dine.callArrivals > 0) {

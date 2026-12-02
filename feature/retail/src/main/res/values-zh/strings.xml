@@ -269,6 +269,13 @@
     <string name="call_ack">这就去</string>
     <string name="scan_auto_kitchen">扫码单直接进厨房</string>
     <string name="scan_auto_kitchen_hint">关：每张扫码单先由店员确认。开：开着桌台图的第一台终端自动接单并打印厨房单。</string>
+    <string name="scan_kitchen_mode">扫码单怎么进厨房</string>
+    <string name="scan_kitchen_first_round">第一轮由店员确认</string>
+    <string name="scan_kitchen_first_round_hint">每桌第一张扫码单等店员确认；开台后再点的直接进厨房。打印账单或结账后，下一张又要确认。</string>
+    <string name="scan_kitchen_auto">直接进厨房</string>
+    <string name="scan_kitchen_auto_hint">每张扫码单都由开着桌台图的第一台终端自动接单并打印厨房单。</string>
+    <string name="scan_kitchen_confirm">每张都由店员确认</string>
+    <string name="scan_kitchen_confirm_hint">每张扫码单都在桌台图上等店员接单。</string>
     <string name="scan_dialog_title">扫码点单（%1$d）</string>
     <string name="scan_table">%1$s 桌</string>
     <string name="scan_note">备注：%1$s</string>

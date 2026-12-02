@@ -2,6 +2,8 @@ package com.goldsky.ssp.feature.retail.dine
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -137,25 +139,39 @@ fun TableSettings() {
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth()
         )
-        // QR orders straight to the kitchen (store-wide, dine.settings) or wait for a staff tap (default).
-        var autoKitchen by remember { mutableStateOf<Boolean?>(null) }
-        LaunchedEffect(Unit) { autoKitchen = DineRepository.settings()?.scan_auto_kitchen }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.scan_auto_kitchen), fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.scan_auto_kitchen_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = autoKitchen == true, enabled = autoKitchen != null,
-                onCheckedChange = { on ->
-                    val before = autoKitchen
-                    autoKitchen = on
-                    scope.launch {
-                        val r = DineRepository.setScanAutoKitchen(on, null)
-                        if (!r.ok) { autoKitchen = before; message = r.message }
+        // How QR orders reach the kitchen (store-wide, dine.settings, 2026-12-01): straight, a server confirms each
+        // table's first round (default), or a server confirms every one.
+        var kitchenMode by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) { kitchenMode = DineRepository.settings()?.mode }
+        Text(stringResource(R.string.scan_kitchen_mode), fontWeight = FontWeight.Bold)
+        Column(Modifier.selectableGroup()) {
+            listOf(
+                DineRepository.KITCHEN_FIRST_ROUND to (R.string.scan_kitchen_first_round to R.string.scan_kitchen_first_round_hint),
+                DineRepository.KITCHEN_AUTO to (R.string.scan_kitchen_auto to R.string.scan_kitchen_auto_hint),
+                DineRepository.KITCHEN_CONFIRM to (R.string.scan_kitchen_confirm to R.string.scan_kitchen_confirm_hint),
+            ).forEach { (mode, labels) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().selectable(
+                        selected = kitchenMode == mode, enabled = kitchenMode != null, role = androidx.compose.ui.semantics.Role.RadioButton,
+                        onClick = {
+                            val before = kitchenMode
+                            if (before == mode) return@selectable
+                            kitchenMode = mode
+                            scope.launch {
+                                val r = DineRepository.setScanKitchenMode(mode, null)
+                                if (!r.ok) { kitchenMode = before; message = r.message }
+                            }
+                        }
+                    ).padding(vertical = 4.dp)
+                ) {
+                    RadioButton(selected = kitchenMode == mode, onClick = null, enabled = kitchenMode != null)
+                    Column(Modifier.padding(start = 8.dp).weight(1f)) {
+                        Text(stringResource(labels.first), fontWeight = FontWeight.Bold)
+                        Text(stringResource(labels.second), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            )
+            }
         }
         val list = tables
         when {

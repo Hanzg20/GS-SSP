@@ -19,6 +19,9 @@ import { Beaver, DishImg, Sheet, DishSheet, AvoidSheet, BeaverScreen, Signature,
  * takes online payment.
  * docs/database_design.md §5, docs/migrations/2026-10-13_dine_scan_orders.sql, 2026-10-28_scan_pay.sql.
  */
+/** An order still waiting for a server after this long: the phone says the store hasn't confirmed it yet. */
+const SLOW_CONFIRM_MS = 3 * 60 * 1000
+
 /** One order's way to the kitchen: sent -> server confirms -> kitchen, or the refusal and its reason. */
 function OrderProgress({ o, n }) {
   const who = o.guest_name ? T.sentBy(o.guest_name) : null
@@ -40,6 +43,9 @@ function OrderProgress({ o, n }) {
           {rejected
             ? <p className="text-red-600 font-bold text-sm flex items-center gap-1"><XCircle className="w-4 h-4" />{T.rejected}{o.reject_reason ? ` · ${o.reject_reason}` : ''}</p>
             : <p className={`text-sm font-bold ${step === 3 ? 'text-sky-700' : 'text-gold-700'}`}>{step === 3 ? T.accepted : o.auto ? T.toKitchen : T.pending}</p>}
+          {/* Waiting for a server for a while (first round to confirm, 2026-12-01): say so, and how to get one. */}
+          {!rejected && step === 2 && !o.auto && o.created_at && Date.now() - new Date(o.created_at).getTime() > SLOW_CONFIRM_MS
+            && <p className="text-xs font-bold text-red-600 mt-0.5">{T.slowConfirm}</p>}
         </div>
       </div>
       {!rejected && (
