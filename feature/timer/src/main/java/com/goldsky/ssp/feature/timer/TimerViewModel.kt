@@ -93,6 +93,8 @@ class TimerViewModel(app: Application) : AndroidViewModel(app) {
         val titleSet: Boolean = false,
         val subtitle: String? = null,
         val locked: Boolean = false,
+        /** No network (254, 2026-12-03: 4G lost after a reboot, every card sale declined): new sales paused. */
+        val offline: Boolean = false,
         val healthy: Boolean = true,
         val now: Long = SystemClock.elapsedRealtime(),
         /** Dual-bay terminal (technician setting): Home shows one column per numbered unit. */
@@ -195,6 +197,9 @@ class TimerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLocked(locked: Boolean) = _state.update { it.copy(locked = locked) }
 
+    /** A running session goes on either way; only new sales wait for the network. */
+    fun setOffline(offline: Boolean) = _state.update { it.copy(offline = offline) }
+
     val canEnterTechMode: Boolean get() = _state.value.screen is Screen.Home
 
     /** Idle ads only when nothing is on screen worth watching -- not over a dual-bay countdown. */
@@ -205,7 +210,7 @@ class TimerViewModel(app: Application) : AndroidViewModel(app) {
     /** [bay] is required on a dual-bay terminal and ignored on a single-bay one. */
     fun select(pkg: TimerPackage, bay: Bay? = null) {
         val s = _state.value
-        if (s.screen !is Screen.Home || s.locked || !attached) return
+        if (s.screen !is Screen.Home || s.locked || s.offline || !attached) return
         val side = if (s.dual) bay ?: return else null
         // Single-bay: Home is never shown mid-session. Dual-bay: buying for a
         // running side adds time (the timer board adds a coin's worth).

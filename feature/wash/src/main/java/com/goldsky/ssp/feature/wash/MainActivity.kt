@@ -15,6 +15,7 @@ import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.lifecycle.lifecycleScope
 import android.util.Log
 import android.view.View
 import android.view.animation.AlphaAnimation
@@ -60,6 +61,9 @@ class MainActivity : BaseAdActivity() {
     companion object {
         // Payment page: the card sale starts by itself after this long (see showPaymentDialog).
         private const val AUTO_CARD_MS = 4_000L
+        // No network this long: Home says "Network problem" (short drops don't close the kiosk).
+        private const val OFFLINE_AFTER_MS = 30_000L
+        private const val NETWORK_POLL_MS = 5_000L
         // Payment page left alone (e.g. back from a timed-out card sale): Home after this long.
         private const val CHOICE_IDLE_MS = 30_000L
         // Only this vertical's packages -- the org's config also carries other
@@ -251,6 +255,7 @@ class MainActivity : BaseAdActivity() {
         
         performHealthCheck()
         startWatchdog()
+        watchNetwork()
 
         // Update version display
         findViewById<TextView>(R.id.tv_app_version)?.text = "v${installedVersion()}"
@@ -1156,6 +1161,11 @@ class MainActivity : BaseAdActivity() {
     private fun showPaymentDialog(priceInCents: Int, startHex: String, productId: String? = null, serviceCents: Int = priceInCents, couponCode: String? = null, notice: String? = null) {
         if (DeviceAccessManager.isLocked()) {
             Toast.makeText(this, "Terminal locked: ${DeviceAccessManager.lockReason()}", Toast.LENGTH_LONG).show()
+            resetAdTimer()
+            return
+        }
+        // No network: the card can't be charged (Home is covered too, see watchNetwork).
+        if (offline) {
             resetAdTimer()
             return
         }
@@ -2676,6 +2686,77 @@ class MainActivity : BaseAdActivity() {
     }
 
     // --- Watchdog & Resilience Logic ---
+
+    /** True after [OFFLINE_AFTER_MS] with no network; new sales wait (watchNetwork). */
+    @Volatile private var offline = false
+
+    /**
+     * No network for [OFFLINE_AFTER_MS]: Home is covered by "Network problem / Temporarily out
+     * of service" and takes no new sale (254 / Timer, 2026-12-03: 4G lost after the nightly reboot,
+     * customers' cards declined). Only over Home: a wash or a payment in progress is never covered.
+     * Back as soon as there is a network again; then the outage is reported (it couldn't be while
+     * offline). Only sees "no network at all", not a network without internet.
+     */
+    private fun watchNetwork() {
+        val root = findViewById<ConstraintLayout>(R.id.main_root) ?: return
+        val overlay = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ContextCompat.getColor(context, R.color.bg_dark), 240))
+            // Eats the taps meant for the packages; the technician corners still work
+            // (dispatchTouchEvent sees every touch first).
+            isClickable = true
+            visibility = View.GONE
+            translationZ = 1000f
+            addView(TextView(context).apply {
+                text = getString(R.string.offline_title)
+                setTextColor(ContextCompat.getColor(context, R.color.coral_red))
+                textSize = 44f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+            })
+            addView(TextView(context).apply {
+                text = getString(R.string.offline_sub)
+                setTextColor(ContextCompat.getColor(context, R.color.text_light))
+                textSize = 32f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 0)
+            })
+        }
+        root.addView(overlay, ConstraintLayout.LayoutParams(0, 0).apply {
+            topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+        })
+        lifecycleScope.launch {
+            var downSince = -1L
+            while (isActive) {
+                val up = runCatching { isNetworkAvailable(this@MainActivity) }.getOrDefault(true)
+                val now = SystemClock.elapsedRealtime()
+                if (up) {
+                    if (offline) {
+                        val secs = (now - downSince) / 1000
+                        Log.w("SSP_NET", "Network back after ${secs}s: sales resumed")
+                        offline = false
+                        com.goldsky.ssp.payment.DiagnosticManager.reportError(deviceSn, "NETWORK_OFFLINE", severity = "WARNING",
+                            trace = "Aegis Wash: no network for ${secs}s; new sales were paused (Network problem on screen)")
+                    }
+                    downSince = -1L
+                } else {
+                    if (downSince < 0) downSince = now
+                    if (!offline && now - downSince >= OFFLINE_AFTER_MS) {
+                        Log.w("SSP_NET", "No network for ${OFFLINE_AFTER_MS / 1000}s: sales paused")
+                        offline = true
+                    }
+                }
+                val show = offline && layoutPackageSelection.visibility == View.VISIBLE
+                overlay.visibility = if (show) View.VISIBLE else View.GONE
+                delay(NETWORK_POLL_MS)
+            }
+        }
+    }
 
     /**
      * Starts the hardware watchdog feeding loop.

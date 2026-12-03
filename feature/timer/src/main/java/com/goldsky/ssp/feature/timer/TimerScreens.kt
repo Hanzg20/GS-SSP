@@ -240,24 +240,32 @@ private fun HomeScreen(
             } else {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     s.packages.take(3).forEach { pkg ->
-                        PackageCard(pkg, enabled = !s.locked, modifier = Modifier.weight(1f).fillMaxHeight()) { onSelect(pkg) }
+                        PackageCard(pkg, enabled = !s.locked && !s.offline, modifier = Modifier.weight(1f).fillMaxHeight()) { onSelect(pkg) }
                     }
                 }
             }
-            if (s.locked) {
-                Column(
-                    Modifier.matchParentSize().background(Bg.copy(alpha = 0.92f), RoundedCornerShape(18.dp)),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Text("Temporarily out of service", color = TextHi, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                }
-            }
+            if (s.locked || s.offline) OutOfService(s.offline, Modifier.matchParentSize())
         }
 
         Spacer(Modifier.height(12.dp))
         // No scan button on Home (owner, 2026-10-26): coupons / VIP codes are scanned on the
         // payment page, after the package is chosen -- as on Wash.
         Row { Spacer(Modifier.weight(1f)); VersionText(version) }
+    }
+}
+
+/** Over the packages while new sales can't be taken (remote lock, or no network). */
+@Composable
+private fun OutOfService(offline: Boolean, modifier: Modifier) {
+    Column(
+        modifier.background(Bg.copy(alpha = 0.92f), RoundedCornerShape(18.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        if (offline) {
+            Text("Network problem", color = Coral, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+        }
+        Text("Temporarily out of service", color = TextHi, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }
 
@@ -285,20 +293,13 @@ private fun DualHomeScreen(
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Unit 2 stands to the left of the terminal, unit 1 to the right (owner, 2026-10-26).
                     listOf(Bay.TWO, Bay.ONE).forEach { bay ->
-                        BayColumn(bay, productName, s.bays[bay], s.pulses[bay.code], s.now, s.packages, enabled = !s.locked, modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        BayColumn(bay, productName, s.bays[bay], s.pulses[bay.code], s.now, s.packages, enabled = !s.locked && !s.offline, modifier = Modifier.weight(1f).fillMaxHeight()) {
                             onSelect(it, bay)
                         }
                     }
                 }
             }
-            if (s.locked) {
-                Column(
-                    Modifier.matchParentSize().background(Bg.copy(alpha = 0.92f), RoundedCornerShape(18.dp)),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Text("Temporarily out of service", color = TextHi, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                }
-            }
+            if (s.locked || s.offline) OutOfService(s.offline, Modifier.matchParentSize())
         }
 
         Spacer(Modifier.height(8.dp))

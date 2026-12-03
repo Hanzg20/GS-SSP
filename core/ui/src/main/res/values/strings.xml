@@ -33,6 +33,9 @@
     <string name="pay_choose_or_card">Please choose how to pay — otherwise card payment starts</string>
     <string name="tts_card_auto">Please choose how to pay. Otherwise, card payment starts.</string>
     <string name="pay_cancelled_notice">Payment cancelled. No charge was made.</string>
+    <!-- No network for 30 s: Home is covered, no new sale (Wash, 2026-12-03). -->
+    <string name="offline_title">Network problem</string>
+    <string name="offline_sub">Temporarily out of service</string>
     <string name="btn_pay_scan">Scan to Pay</string>
     <string name="btn_pay_scan_desc">Mobile Wallets / QR Code</string>
     <string name="btn_pay_code">Scan Coupon / VIP</string>

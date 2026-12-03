@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
         // cleaning and ad sync -- same jobs wash schedules.
         AdManager.init(this)
         startWatchdog(hardware)
+        watchNetwork()
         // Card sales left PENDING by a crash: reverse the approved ones,
         // decline the rest. Only while idle on Home, never mid-sale.
         lifecycleScope.launch {
@@ -391,6 +392,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * No network for [OFFLINE_AFTER_MS]: Home says "Network problem / Temporarily out of service"
+     * and takes no new sale (254, 2026-12-03: 4G lost after the nightly reboot, customers' cards
+     * declined 10:32-11:02). Back as soon as there is a network again; then the outage is reported
+     * (it couldn't be while offline). Only sees "no network at all", not a network without internet.
+     */
+    private fun watchNetwork() {
+        lifecycleScope.launch {
+            var downSince = -1L
+            var pausedSince = -1L
+            while (isActive) {
+                val up = runCatching { com.goldsky.ssp.payment.isNetworkAvailable(this@MainActivity) }.getOrDefault(true)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (up) {
+                    if (pausedSince >= 0) {
+                        val secs = (now - downSince) / 1000
+                        Log.w(TAG, "Network back after ${secs}s: sales resumed")
+                        timerVm.setOffline(false)
+                        DiagnosticManager.reportError(deviceSn, "NETWORK_OFFLINE", severity = "WARNING",
+                            trace = "Aegis Timer: no network for ${secs}s; new sales were paused (Network problem on screen)")
+                    }
+                    downSince = -1L
+                    pausedSince = -1L
+                } else {
+                    if (downSince < 0) downSince = now
+                    if (pausedSince < 0 && now - downSince >= OFFLINE_AFTER_MS) {
+                        pausedSince = now
+                        Log.w(TAG, "No network for ${OFFLINE_AFTER_MS / 1000}s: sales paused")
+                        timerVm.setOffline(true)
+                    }
+                }
+                delay(NETWORK_POLL_MS)
+            }
+        }
+    }
+
     override fun onDestroy() {
         watchdogJob?.cancel()
         RemoteCommandManager.stopListening()
@@ -402,5 +439,8 @@ class MainActivity : ComponentActivity() {
         /** Same idle time as wash (BaseAdActivity). */
         const val AD_IDLE_MS = 180_000L
         const val SCAN_TIMEOUT_MS = 30_000L
+        /** Short drops (a 4G hand-over) don't close the kiosk. */
+        const val OFFLINE_AFTER_MS = 30_000L
+        const val NETWORK_POLL_MS = 5_000L
     }
 }
