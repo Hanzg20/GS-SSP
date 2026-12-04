@@ -1185,7 +1185,7 @@ class MainActivity : BaseAdActivity() {
         // failed sale), so anything still open here is a second, unwanted one.
         if (saleUnderway()) {
             Log.w("SSP_TEST", "Payment page not opened: a sale is already underway")
-            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "WARNING", trace = "payment page, ${priceInCents}c")
+            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "INFO", trace = "payment page, ${priceInCents}c")
             return
         }
 
@@ -1309,7 +1309,7 @@ class MainActivity : BaseAdActivity() {
         // The choice page is closed before this is called, so only a sale already running counts.
         if (paymentInFlight || paymentDialog?.isShowing == true) {
             Log.w("SSP_TEST", "Payment not started: another one is already running")
-            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "WARNING", trace = "payment flow, ${priceInCents}c")
+            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "INFO", trace = "payment flow, ${priceInCents}c")
             return
         }
         if (!isCard && !scanPaysWithMobileQr()) {
@@ -1698,7 +1698,7 @@ class MainActivity : BaseAdActivity() {
         // second as busy). Checked before the test amount or the coupon is used.
         if (paymentInFlight) {
             Log.w("SSP_TEST", "Card sale not started: another one is already running")
-            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "WARNING", trace = "card sale, ${priceInCents}c")
+            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "INFO", trace = "card sale, ${priceInCents}c")
             if (dialog !== paymentDialog) dialog.dismiss()
             return
         }
