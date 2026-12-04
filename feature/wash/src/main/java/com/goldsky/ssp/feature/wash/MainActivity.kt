@@ -111,6 +111,18 @@ class MainActivity : BaseAdActivity() {
     // State Variables
     private var isWorking = false
     private var paymentDialog: Dialog? = null
+    // The "Card / Scan" choice page (showPaymentDialog). Its countdown starts the card by
+    // itself, so a second one open at the same time means a second card sale.
+    private var choiceDialog: Dialog? = null
+
+    /**
+     * A customer is somewhere between picking a package and the end of the wash. Every
+     * way into a new sale checks this. 253, 2026-12-04 01:29: two package tiles hit 90 ms
+     * apart opened two choice pages (only the payment page was checked), both countdowns
+     * started a card sale, PAYWizard refused one as busy (CARD_READER_FAULT).
+     */
+    private fun saleUnderway() =
+        isWorking || paymentInFlight || paymentDialog?.isShowing == true || choiceDialog?.isShowing == true
     private var pollingJob: Job? = null
     private var deviceSn: String = "SIMULATOR_SN"
     private var hardwareVendor: String = DeviceAdapter.getRecommendedVendor()
@@ -226,7 +238,7 @@ class MainActivity : BaseAdActivity() {
 
             // Remote scanner test from Cael: nobody buying or washing (the ad screen counts as idle).
             override fun isIdleForScannerTest() =
-                !isWorking && !paymentInFlight && paymentDialog?.isShowing != true
+                !saleUnderway()
 
             override fun onLockRequested(locked: Boolean) {
                 if (locked) {
@@ -484,7 +496,7 @@ class MainActivity : BaseAdActivity() {
                 durationView.visibility = View.GONE
 
                 cardView.setOnClickListener {
-                    if (isWorking || paymentInFlight || paymentDialog?.isShowing == true) return@setOnClickListener
+                    if (saleUnderway()) return@setOnClickListener
                     applyClickFeedback(it)
                     val serialHex = product.attributes?.get("serial_hex")?.jsonPrimitive?.contentOrNull
                         ?: "AA 01 ${"%02X".format(newPrice)} 55"
@@ -769,7 +781,7 @@ class MainActivity : BaseAdActivity() {
      * product in the current config.
      */
     private suspend fun remoteStartWash(productId: String?, commandId: String): Boolean {
-        if (isWorking || paymentInFlight || paymentDialog?.isShowing == true) {
+        if (saleUnderway()) {
             Log.w("SSP_REMOTE", "Remote start refused: terminal busy with a customer")
             return false
         }
@@ -999,7 +1011,7 @@ class MainActivity : BaseAdActivity() {
         // on the payment page's Card button reaches the package tile under it before the card
         // screen covers it) opened a second payment page, whose countdown started a second
         // card sale 4 s later -- PAYWizard refused it as busy (253, 2026-11-09 20:12, CARD_READER_FAULT).
-        if (isWorking || paymentInFlight || paymentDialog?.isShowing == true) {
+        if (saleUnderway()) {
             Log.w("SSP_TEST", "Package tap ignored: a payment or wash is already in progress")
             return
         }
@@ -1169,6 +1181,13 @@ class MainActivity : BaseAdActivity() {
             resetAdTimer()
             return
         }
+        // Every way back to this page closes the one before it first (back buttons, a
+        // failed sale), so anything still open here is a second, unwanted one.
+        if (saleUnderway()) {
+            Log.w("SSP_TEST", "Payment page not opened: a sale is already underway")
+            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "WARNING", trace = "payment page, ${priceInCents}c")
+            return
+        }
 
         // Any mode other than CARD_ONLY / SCAN_ONLY (including ALL) offers both --
         // an invalid config must never silently disable every payment method.
@@ -1192,6 +1211,7 @@ class MainActivity : BaseAdActivity() {
         cardAutoStarted = false
 
         val selectionDialog = kioskDialog()
+        choiceDialog = selectionDialog
         selectionDialog.setContentView(R.layout.dialog_payment_selection)
         selectionDialog.findViewById<TextView>(R.id.tv_choice_title).text = getString(R.string.pay_title, formatCents(priceInCents))
         selectionDialog.findViewById<View>(R.id.btn_choice_card).visibility = if (cardAllowed) View.VISIBLE else View.GONE
@@ -1286,6 +1306,12 @@ class MainActivity : BaseAdActivity() {
 
     // [cardGuide]: what to say on the card page instead of the plain "tap your card".
     private fun startPaymentFlow(isCard: Boolean, priceInCents: Int, startHex: String, productId: String? = null, serviceCents: Int = priceInCents, couponCode: String? = null, cardGuide: String? = null) {
+        // The choice page is closed before this is called, so only a sale already running counts.
+        if (paymentInFlight || paymentDialog?.isShowing == true) {
+            Log.w("SSP_TEST", "Payment not started: another one is already running")
+            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "WARNING", trace = "payment flow, ${priceInCents}c")
+            return
+        }
         if (!isCard && !scanPaysWithMobileQr()) {
             startCodePayment(priceInCents, startHex, productId, serviceCents)
             return
@@ -1668,6 +1694,14 @@ class MainActivity : BaseAdActivity() {
     }
 
     private fun initCardPayment(priceInCents: Int, startHex: String, dialog: Dialog, productId: String? = null, serviceCents: Int = priceInCents, couponCode: String? = null) {
+        // Last line before the bank: never two card sales at once (PAYWizard refuses the
+        // second as busy). Checked before the test amount or the coupon is used.
+        if (paymentInFlight) {
+            Log.w("SSP_TEST", "Card sale not started: another one is already running")
+            DiagnosticManager.reportError(deviceSn, "DUPLICATE_SALE_BLOCKED", severity = "WARNING", trace = "card sale, ${priceInCents}c")
+            if (dialog !== paymentDialog) dialog.dismiss()
+            return
+        }
         // Technician small real test: charge the armed amount, wash the full
         // package (pulseAmountCents below), everything else unchanged.
         val testCents = TestSale.consume()
