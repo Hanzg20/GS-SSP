@@ -56,4 +56,25 @@ class KitchenDisplayTest {
         assertTrue(online.p_delivery)
         assertEquals("UBER EATS", online.p_platform)
     }
+
+    @Test fun readyCursorIsUtcAndEarlier() {
+        assertEquals("2026-12-05T21:59:45.000Z", KdsReady.cursorBefore("2026-12-05T17:00:00.000000-05:00", 15_000))
+        assertNull(KdsReady.cursorBefore(null, 15_000))
+    }
+
+    @Test fun onlyOnlineTicketsCarryTheOrder() {
+        val online = KitchenRepository.paramsOf(KitchenTicket(0, true, "", listOf(KitchenLine("Soup", 1, emptyList())), null, onlineCode = "A1", orderId = "o-1"))
+        assertEquals("o-1", online.p_order_id)
+        val counter = KitchenRepository.paramsOf(KitchenTicket(1, true, "", listOf(KitchenLine("Soup", 1, emptyList())), null, orderId = "o-2"))
+        assertNull(counter.p_order_id)
+    }
+
+    @Test fun staffPressesReadyOnlyWhenTheKitchenCouldNot() {
+        val repo = com.goldsky.ssp.payment.ArkeOrderRepository
+        assertEquals(false, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(true)))
+        assertEquals(false, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(false, "order_ready")))
+        assertEquals(false, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(false, "order_picked_up")))
+        assertEquals(true, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(false, null)))
+        assertEquals(true, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(false, "order_new")))
+    }
 }

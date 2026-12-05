@@ -82,6 +82,8 @@ class KitchenViewModel : ViewModel() {
     var loaded by mutableStateOf(false); private set
     var offline by mutableStateOf(false); private set
     var failed by mutableStateOf(false)
+    /** An online order the kitchen finished but that couldn't be marked ready: the counter has to (its code). */
+    var onlineNotReady by mutableStateOf<String?>(null)
     var skew = 0L; private set
     private var seen: Set<String>? = null
     /** Bumped here, not yet confirmed by the server: kept off the line meanwhile. */
@@ -121,6 +123,13 @@ class KitchenViewModel : ViewModel() {
         viewModelScope.launch {
             val ok = KitchenRepository.setDone(t.id, isDone, null)
             pending -= t.id
+            // An online order: ready for the customer / courier too, as the counter's Ready button does.
+            // Not on a recall: an order once ready stays so.
+            val orderId = t.order_id
+            if (ok && isDone && orderId != null) {
+                val r = com.goldsky.ssp.payment.ArkeOrderRepository.readyById(orderId, t.isUber, null)
+                if (com.goldsky.ssp.payment.ArkeOrderRepository.readyNeedsStaff(r)) onlineNotReady = t.online_code ?: "?"
+            }
             if (!ok) {
                 failed = true
                 // Back where it was; the next read puts everything right anyway.
@@ -189,7 +198,7 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
             OutlinedButton(
                 onClick = { showRecall = true }, enabled = vm.done.isNotEmpty(),
                 border = BorderStroke(1.dp, KdsMuted),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = KdsText)
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = KdsText, disabledContentColor = KdsMuted.copy(alpha = 0.5f))
             ) {
                 Icon(Icons.Default.History, null)
                 Spacer(Modifier.width(6.dp))
@@ -250,6 +259,15 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                         Text(stringResource(R.string.kds_close), color = KdsText)
                     }
                 }
+            }
+        }
+    }
+    vm.onlineNotReady?.let { code ->
+        LaunchedEffect(code) { delay(8000); vm.onlineNotReady = null }
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
+            Surface(color = KdsAmber, shape = RoundedCornerShape(12.dp), modifier = Modifier.clickable { vm.onlineNotReady = null }) {
+                Text(stringResource(R.string.kds_online_not_ready, code), color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
         }
     }
@@ -348,6 +366,96 @@ fun KitchenDisplaySettings(onEnter: (() -> Unit)?) {
         }
         if (onEnter != null) {
             Button(onClick = onEnter) { Text(stringResource(R.string.kds_use_this_terminal)) }
+        }
+    }
+}
+
+
+/**
+ * The counter's side of the kitchen display: tickets the kitchen bumped show as
+ * "#012 ready" chips (with a chime) until staff tap them away. Restaurants only;
+ * polled every 5 s while the counter is signed in.
+ */
+class KitchenReadyWatch : ViewModel() {
+    val ready = androidx.compose.runtime.mutableStateListOf<Ticket>()
+    private val seen = mutableSetOf<String>()
+    private var cursor: String? = null
+    private var job: Job? = null
+
+    fun start(context: Context) {
+        if (job?.isActive == true) return
+        val app = context.applicationContext
+        job = viewModelScope.launch {
+            while (isActive) {
+                val r = KitchenRepository.ready(cursor)
+                if (r != null) {
+                    // From the first answer on only: what was bumped before this counter looked isn't news.
+                    val fresh = if (cursor == null) emptyList() else r.ready.filter { it.id !in seen }
+                    r.ready.forEach { seen += it.id }
+                    if (fresh.isNotEmpty()) {
+                        ready.addAll(fresh)
+                        while (ready.size > 12) ready.removeAt(0)
+                        chime(app)
+                    }
+                    // A little before the server's now, so a bump saved during this read isn't missed (seen stops repeats).
+                    cursor = KdsReady.cursorBefore(r.now, 15_000) ?: cursor
+                }
+                delay(5000)
+            }
+        }
+    }
+
+    fun dismiss(t: Ticket) { ready.removeAll { it.id == t.id } }
+
+    private fun chime(context: Context) {
+        try {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 90)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 500)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 800)
+        } catch (e: Exception) { }
+    }
+}
+
+object KdsReady {
+    /** [iso] minus [ms], as an ISO time the server reads; null if [iso] can't be read. */
+    fun cursorBefore(iso: String?, ms: Long): String? {
+        val t = iso?.let { DayReportRepository.parseIsoMillis(it) } ?: return null
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return f.format(java.util.Date(t - ms))
+    }
+}
+
+/** The chips of [KitchenReadyWatch]; nothing when no ticket is waiting to be called. */
+@Composable
+fun KitchenReadyBar() {
+    if (com.goldsky.ssp.payment.DeviceRepository.getBusinessType() == com.goldsky.ssp.payment.DeviceRepository.BusinessType.RETAIL) return
+    val context = LocalContext.current
+    val watch: KitchenReadyWatch = viewModel()
+    LaunchedEffect(Unit) { watch.start(context) }
+    if (watch.ready.isEmpty()) return
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth().background(KdsGreen.copy(alpha = 0.12f)),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item { Text(stringResource(R.string.kds_ready_bar), color = KdsGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+        items(watch.ready, key = { it.id }) { t ->
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(KdsGreen).clickable { watch.dismiss(t) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(ticketTitle(t), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                val sub = ticketSubtitle(t)
+                if (sub.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(sub, color = Color.White, fontSize = 14.sp, maxLines = 1)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("✕", color = Color.White, fontSize = 16.sp)
+            }
         }
     }
 }

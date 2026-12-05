@@ -654,4 +654,6 @@
     <string name="kds_paper_hint">关掉 = 只上厨房屏。如果 2 分钟内没有厨房屏开着，或单子没发过去，照样打印。</string>
     <string name="kds_use_this_terminal">把这台设为厨房屏</string>
     <string name="kds_exit_action">退出厨房屏</string>
+    <string name="kds_online_not_ready">%1$s 做好了，但线上单没标成出餐——请在柜台点出餐</string>
+    <string name="kds_ready_bar">出餐了：</string>
 </resources>

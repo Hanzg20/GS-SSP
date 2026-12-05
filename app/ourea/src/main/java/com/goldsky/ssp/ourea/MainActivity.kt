@@ -389,6 +389,8 @@ class MainActivity : ComponentActivity() {
                         )
                         Column(modifier = Modifier.weight(1f).background(OureaBackground)) {
                         com.goldsky.ssp.feature.retail.arke.ArkeCancelledBanner(arke, signedIn.name)
+                        // The kitchen display bumped a ticket: call the number / take it to the table.
+                        com.goldsky.ssp.feature.retail.screens.KitchenReadyBar()
                         if (destination != OureaDestination.ONLINE) com.goldsky.ssp.feature.retail.arke.ArkeArrivalBanner(arke) { destination = OureaDestination.ONLINE }
                         Box(modifier = Modifier.weight(1f)) {
                             when (destination) {

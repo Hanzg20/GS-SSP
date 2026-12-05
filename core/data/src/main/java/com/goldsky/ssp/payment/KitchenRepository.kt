@@ -49,8 +49,11 @@ object KitchenRepository {
         val status: String = "NEW",
         val created_at: String? = null,
         val done_at: String? = null,
-        val done_by: String? = null
-    )
+        val done_by: String? = null,
+        val order_id: String? = null
+    ) {
+        val isUber: Boolean get() = platform == "UBER EATS"
+    }
 
     @Serializable data class Board(
         val success: Boolean = false,
@@ -78,8 +81,11 @@ object KitchenRepository {
         val p_platform: String?,
         val p_scheduled_for: String?,
         val p_note: String?,
-        val p_staff_name: String?
+        val p_staff_name: String?,
+        val p_order_id: String?
     )
+    @Serializable data class Ready(val success: Boolean = false, val now: String? = null, val ready: List<Ticket> = emptyList())
+    @Serializable private data class ReadyParams(val p_after: String?)
     @Serializable private data class BoardParams(val p_done: Int)
     @Serializable private data class SetParams(val p_id: String, val p_done: Boolean, val p_staff_name: String?)
 
@@ -99,7 +105,8 @@ object KitchenRepository {
         p_platform = t.platform,
         p_scheduled_for = t.scheduledFor,
         p_note = t.note.trim().ifBlank { null },
-        p_staff_name = t.staffName
+        p_staff_name = t.staffName,
+        p_order_id = if (t.isOnline) t.orderId else null
     )
 
     /** Sends a ticket to the kitchen display; null = not sent (offline, slow, refused). */
@@ -114,6 +121,10 @@ object KitchenRepository {
     /** The display's read (marks this terminal as a live screen); null = the server can't be reached. */
     suspend fun board(doneCount: Int = 12): Board? =
         call { SupabaseClientProvider.client.postgrest.rpc("kitchen_tickets", BoardParams(doneCount)).decodeAs<Board>() }?.takeIf { it.success }
+
+    /** Tickets bumped after [after] (the server time from the last answer; null = only get that time). Null = unreachable. */
+    suspend fun ready(after: String?): Ready? =
+        call { SupabaseClientProvider.client.postgrest.rpc("kitchen_ready", ReadyParams(after)).decodeAs<Ready>() }?.takeIf { it.success }
 
     /** Bump (done = true) or recall (false). */
     suspend fun setDone(id: String, done: Boolean, staffName: String?): Boolean =

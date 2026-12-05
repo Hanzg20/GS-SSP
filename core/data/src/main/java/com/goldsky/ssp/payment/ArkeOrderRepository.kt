@@ -211,6 +211,15 @@ object ArkeOrderRepository {
 
     suspend fun accept(o: Order, minutes: Int, staffName: String?) = step(o.id, "ACCEPT", minutes = minutes, staffName = staffName, uber = o.isUber)
     suspend fun ready(o: Order, staffName: String?) = step(o.id, "READY", staffName = staffName, uber = o.isUber)
+    /** The kitchen display bumped this order's ticket ([uber]: an Uber Eats order). */
+    suspend fun readyById(id: String, uber: Boolean, staffName: String?) = step(id, "READY", staffName = staffName, uber = uber)
+
+    /**
+     * After the kitchen's READY: does staff still have to press Ready themselves? Not when the
+     * order is already past it (order_ready, order_picked_up, ...) or gone (rejected, cancelled):
+     * only when it couldn't be reached or it was never accepted.
+     */
+    fun readyNeedsStaff(r: Result): Boolean = !r.ok && (r.message == null || r.message == "order_new")
     suspend fun pickedUp(o: Order, staffName: String?) = step(o.id, "PICKED_UP", staffName = staffName, uber = o.isUber)
     suspend fun reject(o: Order, reason: String, staffName: String?) = step(o.id, "REJECT", reason = reason, staffName = staffName, uber = o.isUber)
     /** A driver takes a delivery out ([driver] = the staff name on this terminal). */

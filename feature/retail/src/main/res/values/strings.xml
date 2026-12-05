@@ -655,4 +655,6 @@
     <string name="kds_paper_hint">Off = screen only. A ticket still prints when no kitchen display has been on in the last 2 minutes or it did not get there.</string>
     <string name="kds_use_this_terminal">Make this terminal the kitchen display</string>
     <string name="kds_exit_action">leave the kitchen display</string>
+    <string name="kds_online_not_ready">%1$s is done, but the online order could not be marked ready - press Ready at the counter</string>
+    <string name="kds_ready_bar">Ready:</string>
 </resources>

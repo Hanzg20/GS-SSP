@@ -25,7 +25,9 @@ data class KitchenTicket(
     val deliveryTo: List<String>? = null,
     val platform: String? = null,
     /** An online order booked ahead: when it's wanted, as printed ("11-19 18:30"). */
-    val scheduledFor: String? = null
+    val scheduledFor: String? = null,
+    /** The online order (Arke / Uber Eats) this is for: the kitchen display marks it ready when the cook bumps it. */
+    val orderId: String? = null
 ) {
     val orderType: String get() = if (takeout) "TAKEOUT" else "DINE_IN"
     val isDineIn: Boolean get() = table != null
