@@ -59,6 +59,75 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(com.goldsky.ssp.payment.UiLanguage.wrap(newBase))
     }
 
+    // ---- USB / Bluetooth barcode scanner in keyboard mode (ScanWedge) ----
+    // Keys from a physical keyboard are held while they come scanner-fast; a code
+    // ending in Enter goes to OureaScanner.sink (the selling screen), anything else
+    // is replayed so a real keyboard still types. Dialogs and sheets are their own
+    // windows: their keys never come here, so a scanner types into them as before
+    // (the member code box).
+    private val wedge = com.goldsky.ssp.feature.retail.ScanWedge()
+    private val heldKeys = ArrayList<android.view.KeyEvent>()
+    private var replayingKeys = false
+    private var swallowKeyUp = -1
+    private val wedgeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val wedgeTimeout = Runnable { replayHeldKeys() }
+
+    private fun replayHeldKeys() {
+        wedgeHandler.removeCallbacks(wedgeTimeout)
+        val keys = ArrayList(heldKeys)
+        heldKeys.clear()
+        wedge.reset()
+        replayingKeys = true
+        try { keys.forEach { super.dispatchKeyEvent(it) } } finally { replayingKeys = false }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (replayingKeys) return super.dispatchKeyEvent(event)
+        val code = event.keyCode
+        if (event.action == android.view.KeyEvent.ACTION_UP && code == swallowKeyUp) {
+            swallowKeyUp = -1
+            return true
+        }
+        val device = event.device
+        val physicalKeyboard = device != null && !device.isVirtual &&
+            (event.source and android.view.InputDevice.SOURCE_KEYBOARD) == android.view.InputDevice.SOURCE_KEYBOARD
+        val sink = OureaScanner.sink
+        if (sink == null || !physicalKeyboard) {
+            if (heldKeys.isNotEmpty()) replayHeldKeys()
+            return super.dispatchKeyEvent(event)
+        }
+        val now = event.eventTime
+        if (wedge.expired(now)) replayHeldKeys()
+        val isEnd = code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            code == android.view.KeyEvent.KEYCODE_TAB
+        if (isEnd && wedge.holding) {
+            if (event.action != android.view.KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+            val scanned = wedge.end(now)
+            if (scanned != null) {
+                wedgeHandler.removeCallbacks(wedgeTimeout)
+                heldKeys.clear()
+                swallowKeyUp = code
+                sink(scanned)
+                return true
+            }
+            replayHeldKeys()
+            return super.dispatchKeyEvent(event)
+        }
+        val ch = event.getUnicodeChar(event.metaState)
+        val modifier = android.view.KeyEvent.isModifierKey(code)
+        if (ch > 0 || modifier) {
+            // Only a key press starts a run; a stray release (its press came before) just passes.
+            if (!wedge.holding && event.action != android.view.KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) wedge.key(if (ch > 0) ch.toChar() else null, now)
+            heldKeys.add(android.view.KeyEvent(event))
+            wedgeHandler.removeCallbacks(wedgeTimeout)
+            wedgeHandler.postDelayed(wedgeTimeout, wedge.maxGapMs + 20)
+            return true
+        }
+        if (heldKeys.isNotEmpty()) replayHeldKeys()
+        return super.dispatchKeyEvent(event)
+    }
+
     // An online order's notification was tapped while the POS is running: its cart stays.
     override fun onNewIntent(intent: android.content.Intent?) {
         super.onNewIntent(intent)
@@ -316,6 +385,7 @@ class MainActivity : ComponentActivity() {
                                         OureaCheckoutScreen(
                                             viewModel = roundViewModel,
                                             onPay = {},
+                                            scanEnabled = !paying && tipFor == null && qrState is OureaQrUiState.Hidden && !choosingCheckPay,
                                             checkMode = OureaCheckMode(
                                                 detail = openCheck,
                                                 busy = dine.busy,
@@ -330,6 +400,8 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         OureaCheckoutScreen(
                                             viewModel = retailViewModel,
+                                            // Nothing goes into a cart that is being paid.
+                                            scanEnabled = !paying && tipFor == null && qrState is OureaQrUiState.Hidden,
                                             onPay = { method ->
                                                 // Priced here, not the cart's running total: the sale is what gets charged.
                                                 val sale = retailViewModel.checkoutSale()

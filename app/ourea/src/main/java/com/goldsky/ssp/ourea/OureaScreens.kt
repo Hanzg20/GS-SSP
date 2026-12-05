@@ -227,7 +227,7 @@ class OureaCheckMode(
 )
 
 @Composable
-fun OureaCheckoutScreen(viewModel: RetailViewModel, onPay: (method: String) -> Unit, checkMode: OureaCheckMode? = null) {
+fun OureaCheckoutScreen(viewModel: RetailViewModel, onPay: (method: String) -> Unit, checkMode: OureaCheckMode? = null, scanEnabled: Boolean = true) {
     val context = LocalContext.current
     val catalog by RetailRepository.catalog.collectAsState()
     val cart = viewModel.cart
@@ -252,12 +252,22 @@ fun OureaCheckoutScreen(viewModel: RetailViewModel, onPay: (method: String) -> U
     val categories = remember(catalog) { catalog.mapNotNull { it.category }.distinct().sorted() }
     val filtered = remember(catalog, query, selectedCategory) {
         catalog.filter { product ->
-            (query.isBlank() || product.name.contains(query, ignoreCase = true)) &&
+            // A typed (or, on Products, scanned) barcode finds its product too.
+            (query.isBlank() || product.name.contains(query, ignoreCase = true) ||
+                (query.trim().length >= 4 && product.barcode?.contains(query.trim()) == true)) &&
                 (selectedCategory == null || product.category == selectedCategory)
         }
     }
 
     LaunchedEffect(Unit) { viewModel.loadParkedOrders(context) }
+
+    // A keyboard-mode barcode scanner (USB / Bluetooth) adds what it reads; a dish
+    // with options asks for them first, as a tap would.
+    OureaScanTarget(enabled = scanEnabled) { code ->
+        val product = RetailRepository.getProductByBarcode(code)
+        if (product != null && product.modifierGroups.isNotEmpty()) { optionsFor = product; optionsFrom = null }
+        else viewModel.addByBarcode(context, code)
+    }
 
     // Full width for selling: the cart column scales with the screen (about 26%,
     // 260-340dp) and the categories are a chip row above the grid -- the fixed
@@ -450,7 +460,8 @@ fun OureaCheckoutScreen(viewModel: RetailViewModel, onPay: (method: String) -> U
         }
 
         // Product grid
-        Column(modifier = Modifier.weight(1f).fillMaxHeight().background(OureaBackground).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Column(modifier = Modifier.fillMaxSize().background(OureaBackground).padding(horizontal = 12.dp, vertical = 10.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -490,6 +501,8 @@ fun OureaCheckoutScreen(viewModel: RetailViewModel, onPay: (method: String) -> U
                     }
                 }
             }
+        }
+        OureaScanBanner(viewModel, Modifier.align(Alignment.TopCenter).padding(top = 64.dp))
         }
     }
     // The flying chips, above everything; they never take a touch.
@@ -640,7 +653,9 @@ fun OureaProductsScreen() {
     val categories = remember(catalog) { catalog.mapNotNull { it.category }.distinct().sorted() }
     val filtered = remember(catalog, query, selectedCategory) {
         catalog.filter { product ->
-            (query.isBlank() || product.name.contains(query, ignoreCase = true)) &&
+            // A typed (or, on Products, scanned) barcode finds its product too.
+            (query.isBlank() || product.name.contains(query, ignoreCase = true) ||
+                (query.trim().length >= 4 && product.barcode?.contains(query.trim()) == true)) &&
                 (selectedCategory == null || product.category == selectedCategory)
         }
     }
@@ -651,6 +666,12 @@ fun OureaProductsScreen() {
     LaunchedEffect(stockTick) { com.goldsky.ssp.payment.InventoryRepository.list()?.let { l -> stock = l.associateBy { it.id } } }
     var stockFor by remember { mutableStateOf<Product?>(null) }
     val lowStockCount = remember(catalog) { catalog.count { (it.stockQty ?: Int.MAX_VALUE) in 1..5 } }
+    // A scanned item opens its stock (receive / count while the box is in hand);
+    // a code we don't know goes in the search box, so it shows "no matching products".
+    OureaScanTarget(enabled = stockFor == null) { code ->
+        val p = RetailRepository.getProductByBarcode(code)
+        if (p != null) { query = ""; selectedCategory = null; stockFor = p } else query = code
+    }
 
     Row(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.weight(1f).fillMaxHeight().background(OureaBackground).padding(16.dp)) {

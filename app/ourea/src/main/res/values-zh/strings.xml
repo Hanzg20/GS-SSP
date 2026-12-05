@@ -176,4 +176,6 @@
     <string name="ourea_pay_card">刷卡  %1$s</string>
     <string name="ourea_card">刷卡</string>
     <string name="ourea_approved_offline">离线批准——联网后发给银行。</string>
+    <string name="ourea_scan_added">已加入：%1$s</string>
+    <string name="ourea_scan_not_found">没有这个条码：%1$s</string>
 </resources>
