@@ -127,6 +127,9 @@ object ArkeWatch {
         }
     }
 
+    /** No more watching here (this terminal became the kitchen display). */
+    fun stop() { poller?.cancel(); poller = null }
+
     fun dismissArrival() { latestArrival = null }
 
     suspend fun refresh() = refreshing.withLock {

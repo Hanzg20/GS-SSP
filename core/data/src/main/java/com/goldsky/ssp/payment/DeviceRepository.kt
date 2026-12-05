@@ -65,6 +65,8 @@ object DeviceRepository {
     private const val KEY_TIPS_ENABLED = "tips_enabled"
     private const val KEY_BUSINESS_TYPE = "business_type"
     private const val KEY_KITCHEN_PRINTER = "kitchen_printer"
+    private const val KEY_KITCHEN_PAPER = "kitchen_paper"
+    private const val KEY_KITCHEN_DISPLAY = "kitchen_display"
     private const val KEY_RECEIPT_PRINTER = "receipt_printer"
     private const val KEY_DRAWER_PRINTER = "drawer_printer"
     private const val KEY_SCAN_SITE = "scan_site_url"
@@ -233,6 +235,18 @@ object DeviceRepository {
     fun persistKitchenPrinter(value: String) {
         prefs()?.edit()?.putString(KEY_KITCHEN_PRINTER, value.trim())?.apply()
     }
+
+    /**
+     * Kitchen tickets on paper too (default), or on the kitchen display only. Even when
+     * off, a ticket prints if no kitchen display has been on in the last 2 minutes or it
+     * couldn't be sent (KitchenRepository / ReceiptPrinterManager).
+     */
+    fun isKitchenPaper(): Boolean = prefs()?.getBoolean(KEY_KITCHEN_PAPER, true) ?: true
+    fun persistKitchenPaper(on: Boolean) { prefs()?.edit()?.putBoolean(KEY_KITCHEN_PAPER, on)?.apply() }
+
+    /** This terminal is the kitchen display (Ourea opens on the tickets, no sign-in). */
+    fun isKitchenDisplay(): Boolean = prefs()?.getBoolean(KEY_KITCHEN_DISPLAY, false) ?: false
+    fun persistKitchenDisplay(on: Boolean) { prefs()?.edit()?.putBoolean(KEY_KITCHEN_DISPLAY, on)?.commit() }
 
     /** "host" or "host:port" of the receipt printer the cash drawer is plugged into (ESC/POS); null = no drawer. */
     fun getDrawerPrinter(): String? = prefs()?.getString(KEY_DRAWER_PRINTER, null)?.trim()?.ifBlank { null }

@@ -631,4 +631,28 @@
     <string name="arke_out_done">%1$s is on your run. Paid online: nothing to collect.</string>
     <string name="arke_delivered_done">%1$s delivered.</string>
     <string name="arke_back_done">%1$s is back in the store.</string>
+    <string name="kds_title">Kitchen</string>
+    <string name="kds_open_count">%1$d open</string>
+    <string name="kds_offline">No connection - new tickets may be missing</string>
+    <string name="kds_recall">Recall</string>
+    <string name="kds_exit">Leave kitchen display</string>
+    <string name="kds_empty">No tickets. New orders show up here.</string>
+    <string name="kds_recall_title">Bring back a ticket</string>
+    <string name="kds_close">Close</string>
+    <string name="kds_not_saved">Not saved - check the connection</string>
+    <string name="kds_table">Table %1$s</string>
+    <string name="kds_round">Round %1$d</string>
+    <string name="kds_guests">%1$d guests</string>
+    <string name="kds_delivery">Delivery</string>
+    <string name="kds_pickup">Pickup</string>
+    <string name="kds_takeout">Take-out</string>
+    <string name="kds_dine_in">Dine-in</string>
+    <string name="kds_scheduled">Scheduled %1$s</string>
+    <string name="kds_done">DONE</string>
+    <string name="kds_section">Kitchen display</string>
+    <string name="kds_settings_hint">Kitchen tickets also go to the kitchen display: another Ourea set to Kitchen display shows them with their time, the cook taps DONE.</string>
+    <string name="kds_paper">Print kitchen tickets too</string>
+    <string name="kds_paper_hint">Off = screen only. A ticket still prints when no kitchen display has been on in the last 2 minutes or it did not get there.</string>
+    <string name="kds_use_this_terminal">Make this terminal the kitchen display</string>
+    <string name="kds_exit_action">leave the kitchen display</string>
 </resources>

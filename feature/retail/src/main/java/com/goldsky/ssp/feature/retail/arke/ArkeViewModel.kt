@@ -158,13 +158,14 @@ class ArkeViewModel : ViewModel() {
         changeUber(context, context.getString(R.string.arke_uber_resumed), pausing = false) { ArkeOrderRepository.uberResume(staffName) }
 
     fun reprint(context: Context, o: Order, staffName: String?) {
-        viewModelScope.launch { printTicket(context, o, staffName) }
+        // Paper again; the kitchen display already has it.
+        viewModelScope.launch { printTicket(context, o, staffName, toScreen = false) }
     }
 
-    private suspend fun printTicket(context: Context, o: Order, staffName: String?) {
+    private suspend fun printTicket(context: Context, o: Order, staffName: String?, toScreen: Boolean = true) {
         val ticket = ticketOf(o, staffName)
         withContext(Dispatchers.IO) {
-            ReceiptPrinterManager.printKitchenTicket(context, ticket, DeviceRepository.getPersistedHardwareVendor())
+            ReceiptPrinterManager.printKitchenTicket(context, ticket, DeviceRepository.getPersistedHardwareVendor(), toScreen)
         }
     }
 

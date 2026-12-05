@@ -194,6 +194,23 @@ class MainActivity : ComponentActivity() {
             OureaTheme(dark = darkTheme) { key(themeVersion) {
                 com.goldsky.ssp.feature.retail.screens.StoreChangeWatcher(deviceSn)
                 var staff by remember { mutableStateOf(StaffRepository.current) }
+                // Kitchen display mode (Settings): the tickets, no sign-in, no counter, no
+                // online order ringing (the counter answers those); a manager takes it out.
+                var kitchenDisplay by remember { mutableStateOf(DeviceRepository.isKitchenDisplay()) }
+                if (kitchenDisplay) {
+                    KeepScreenOn()
+                    LaunchedEffect(Unit) {
+                        com.goldsky.ssp.feature.retail.arke.ArkeWatch.stop()
+                        com.goldsky.ssp.feature.retail.arke.ArkeAlertService.stop(this@MainActivity)
+                    }
+                    var leaving by remember { mutableStateOf(false) }
+                    com.goldsky.ssp.feature.retail.screens.KitchenDisplayScreen(onExit = { leaving = true })
+                    if (leaving) com.goldsky.ssp.feature.retail.ui.ManagerApprovalDialog(
+                        action = stringResource(com.goldsky.ssp.feature.retail.R.string.kds_exit_action),
+                        onApproved = { DeviceRepository.persistKitchenDisplay(false); leaving = false; kitchenDisplay = false },
+                        onDismiss = { leaving = false }
+                    )
+                } else {
 
                 val signedIn = staff
                 // Online orders ring on the PIN screen and behind other apps too.
@@ -453,7 +470,8 @@ class MainActivity : ComponentActivity() {
                                         onDone = { destination = OureaDestination.JOURNAL },
                                         onBack = { destination = OureaDestination.JOURNAL }
                                     )
-                                OureaDestination.SETTINGS -> if (signedIn.isManager) SettingsScreen(showBusinessType = true, manageTables = true)
+                                OureaDestination.SETTINGS -> if (signedIn.isManager) SettingsScreen(showBusinessType = true, manageTables = true,
+                                    onKitchenDisplay = { DeviceRepository.persistKitchenDisplay(true); StaffRepository.signOut(); staff = null; kitchenDisplay = true })
                             }
                         }
                         }
@@ -624,6 +642,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                } // not the kitchen display
             } }
         }
     }
@@ -1062,4 +1081,14 @@ fun OureaPaymentResultDialog(isSuccess: Boolean, message: String, orderNumber: I
         titleContentColor = Color.White,
         textContentColor = Color.White
     )
+}
+
+/** The screen stays on while this is shown (the kitchen display). */
+@Composable
+private fun KeepScreenOn() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
 }

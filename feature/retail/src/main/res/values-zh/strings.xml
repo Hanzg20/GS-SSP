@@ -630,4 +630,28 @@
     <string name="arke_delivered_done">%1$s 已送达。</string>
     <string name="arke_back_done">%1$s 已带回店里。</string>
     <string name="arke_status_picked_up">已取走</string>
+    <string name="kds_title">厨房</string>
+    <string name="kds_open_count">%1$d 单待做</string>
+    <string name="kds_offline">网络断了——新单可能没显示</string>
+    <string name="kds_recall">撤回</string>
+    <string name="kds_exit">退出厨房屏</string>
+    <string name="kds_empty">没有单子，新订单会显示在这里。</string>
+    <string name="kds_recall_title">把单子拿回来</string>
+    <string name="kds_close">关闭</string>
+    <string name="kds_not_saved">没保存上——检查网络</string>
+    <string name="kds_table">桌 %1$s</string>
+    <string name="kds_round">第 %1$d 轮</string>
+    <string name="kds_guests">%1$d 位</string>
+    <string name="kds_delivery">配送</string>
+    <string name="kds_pickup">自取</string>
+    <string name="kds_takeout">外带</string>
+    <string name="kds_dine_in">堂食</string>
+    <string name="kds_scheduled">预约 %1$s</string>
+    <string name="kds_done">出餐</string>
+    <string name="kds_section">厨房屏</string>
+    <string name="kds_settings_hint">厨房单同时发到厨房屏：另一台设成厨房屏的 Ourea 显示每张单和等了多久，厨师做好点“出餐”。</string>
+    <string name="kds_paper">厨房单也打印</string>
+    <string name="kds_paper_hint">关掉 = 只上厨房屏。如果 2 分钟内没有厨房屏开着，或单子没发过去，照样打印。</string>
+    <string name="kds_use_this_terminal">把这台设为厨房屏</string>
+    <string name="kds_exit_action">退出厨房屏</string>
 </resources>

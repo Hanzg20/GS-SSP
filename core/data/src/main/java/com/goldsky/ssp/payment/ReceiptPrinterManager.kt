@@ -73,15 +73,31 @@ object ReceiptPrinterManager {
      * big and boxed, dine-in / take-out, each dish with its options indented
      * under it, the order note last. No prices -- the kitchen doesn't need them.
      */
-    fun printKitchenTicket(context: Context, ticket: com.goldsky.ssp.model.KitchenTicket, vendor: String): Boolean {
+    fun printKitchenTicket(context: Context, ticket: com.goldsky.ssp.model.KitchenTicket, vendor: String, toScreen: Boolean = true): Boolean {
+        // The kitchen display gets every ticket (not a reprint: [toScreen] false). Paper
+        // only (Settings) when no screen has been on lately or this one didn't get there.
+        // Called off the main thread, like the printing below.
+        if (toScreen && !DeviceRepository.isKitchenPaper()) {
+            val sent = kotlinx.coroutines.runBlocking { KitchenRepository.send(ticket) }
+            if (sent?.screen_live == true) return true
+            Log.w(TAG, "Kitchen display not reached / not on: ticket printed")
+            return printPaperTicket(context, ticket, vendor, listOf("!! 厨房屏没收到 !!", "!! KITCHEN SCREEN DID NOT GET IT !!"))
+        }
+        val printed = printPaperTicket(context, ticket, vendor, emptyList())
+        if (toScreen) kotlinx.coroutines.runBlocking { KitchenRepository.send(ticket) }
+        return printed
+    }
+
+    private fun printPaperTicket(context: Context, ticket: com.goldsky.ssp.model.KitchenTicket, vendor: String, warning: List<String>): Boolean {
         // The kitchen's network printer when one is set (Settings); if it can't be
         // reached the ticket still comes out here, so the order isn't lost.
         DeviceRepository.getKitchenPrinterHost()?.let { host ->
-            if (NetworkKitchenPrinter.printTicket(host, DeviceRepository.getKitchenPrinterPort(), ticket)) return true
+            if (warning.isEmpty() && NetworkKitchenPrinter.printTicket(host, DeviceRepository.getKitchenPrinterPort(), ticket)) return true
+            if (warning.isNotEmpty() && NetworkKitchenPrinter.print(host, DeviceRepository.getKitchenPrinterPort(), warning.map { NetworkKitchenPrinter.Line(it, bold = true, center = true) } + NetworkKitchenPrinter.ticketLines(ticket))) return true
             Log.w(TAG, "Kitchen printer unreachable, ticket printed on this terminal")
-            return printLines(context, listOf("!! 厨房打印机连不上 !!", "!! KITCHEN PRINTER OFFLINE !!") + kitchenTicketLines(ticket), vendor)
+            return printLines(context, warning + listOf("!! 厨房打印机连不上 !!", "!! KITCHEN PRINTER OFFLINE !!") + kitchenTicketLines(ticket), vendor)
         }
-        return printLines(context, kitchenTicketLines(ticket), vendor)
+        return printLines(context, warning + kitchenTicketLines(ticket), vendor)
     }
 
     internal fun kitchenTicketLines(t: com.goldsky.ssp.model.KitchenTicket): List<String> {

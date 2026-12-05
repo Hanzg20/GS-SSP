@@ -1,0 +1,59 @@
+package com.goldsky.ssp.feature.retail.screens
+
+import com.goldsky.ssp.model.KitchenLine
+import com.goldsky.ssp.model.KitchenTicket
+import com.goldsky.ssp.payment.KitchenRepository
+import com.goldsky.ssp.payment.KitchenRepository.Ticket
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KitchenDisplayTest {
+    @Test fun levelsByAge() {
+        assertEquals(Kds.Level.FRESH, Kds.level(4 * 60_000L + 59_000))
+        assertEquals(Kds.Level.AMBER, Kds.level(5 * 60_000L))
+        assertEquals(Kds.Level.LATE, Kds.level(10 * 60_000L))
+    }
+
+    @Test fun clockFormat() {
+        assertEquals("0:00", Kds.clock(-5000))
+        assertEquals("4:07", Kds.clock(247_000))
+        assertEquals("1:02:30", Kds.clock(3_750_000))
+    }
+
+    @Test fun nothingArrivesOnTheFirstRead() {
+        val open = listOf(Ticket("a"), Ticket("b"))
+        assertTrue(Kds.arrived(null, open).isEmpty())
+        assertEquals(listOf("c"), Kds.arrived(setOf("a", "b"), open + Ticket("c")).map { it.id })
+    }
+
+    @Test fun ageUsesTheServerClock() {
+        // Terminal clock 2 minutes fast: a ticket made at the server's "now" is 0 s old.
+        val server = "2026-12-05T17:00:00.123456-05:00"
+        val serverMs = com.goldsky.ssp.payment.DayReportRepository.parseIsoMillis(server)!!
+        val local = serverMs + 120_000
+        val skew = Kds.skewMs(server, local)
+        assertEquals(0L, Kds.ageMs(Ticket("a", created_at = server), skew, local))
+        assertEquals(30_000L, Kds.ageMs(Ticket("a", created_at = server), skew, local + 30_000))
+    }
+
+    @Test fun ticketMapping() {
+        val counter = KitchenRepository.paramsOf(KitchenTicket(12, true, " no ice ", listOf(KitchenLine("Tea", 2, listOf("Large"), "")), "Ann"), "ref-12345")
+        assertEquals("COUNTER", counter.p_kind)
+        assertEquals("no ice", counter.p_note)
+        assertNull(counter.p_lines[0].note)
+        assertNull(counter.p_round)
+
+        val table = KitchenRepository.paramsOf(KitchenTicket(5, false, "", listOf(KitchenLine("Rice", 1, emptyList())), null, table = "T3", round = 2, guests = 4))
+        assertEquals("TABLE", table.p_kind)
+        assertEquals(2, table.p_round)
+        assertNull(table.p_note)
+
+        val online = KitchenRepository.paramsOf(KitchenTicket(0, true, "", listOf(KitchenLine("Soup", 1, emptyList())), null,
+            onlineCode = "D7", customer = "Sam", deliveryTo = listOf("1 Main St"), platform = "UBER EATS"))
+        assertEquals("ONLINE", online.p_kind)
+        assertTrue(online.p_delivery)
+        assertEquals("UBER EATS", online.p_platform)
+    }
+}

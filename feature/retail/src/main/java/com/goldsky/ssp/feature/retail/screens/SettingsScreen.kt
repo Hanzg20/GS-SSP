@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 @Composable
 // showBusinessType: restaurant options (business type, kitchen printer). manageTables: the
 // floor is managed here (Ourea; Iris only uses it).
-fun SettingsScreen(showBusinessType: Boolean = false, manageTables: Boolean = false) {
+fun SettingsScreen(showBusinessType: Boolean = false, manageTables: Boolean = false, onKitchenDisplay: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -125,6 +125,15 @@ fun SettingsScreen(showBusinessType: Boolean = false, manageTables: Boolean = fa
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(Modifier.padding(16.dp)) { com.goldsky.ssp.feature.retail.dine.KitchenPrinterSettings() }
+                    }
+                    Text(stringResource(R.string.kds_section), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(Modifier.padding(16.dp)) { KitchenDisplaySettings(onKitchenDisplay) }
                     }
                 }
                 // Dine-in: the floor (shared by every terminal of the store).
