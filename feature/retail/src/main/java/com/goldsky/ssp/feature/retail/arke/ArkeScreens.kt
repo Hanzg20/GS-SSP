@@ -6,6 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.graphics.graphicsLayer
+import com.goldsky.ssp.feature.retail.sticky.NotePile
+import com.goldsky.ssp.feature.retail.sticky.Stamp
+import com.goldsky.ssp.feature.retail.sticky.Sticky
+import com.goldsky.ssp.feature.retail.sticky.StickyNote
+import com.goldsky.ssp.feature.retail.sticky.noteBoard
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -171,6 +177,7 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
     var rejecting by remember { mutableStateOf<Order?>(null) }
     var bringingBack by remember { mutableStateOf<Order?>(null) }
     var uberOpen by remember { mutableStateOf(false) }
+    var pileOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.dismissArrival(); vm.refreshNow() }
     // Open or paused on Uber: also changed on Uber's own tablet, so asked again while this screen is up.
     LaunchedEffect(Unit) { while (true) { vm.refreshUber(); kotlinx.coroutines.delay(60_000) } }
@@ -197,51 +204,56 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
         } }
         Spacer(Modifier.height(12.dp))
         val by = vm.orders.groupBy { it.status }
+        // Orders that came in while the board is up are slapped on; what was already there just hangs.
+        val ids = vm.orders.map { it.id }.toSet()
+        var known by remember { mutableStateOf(ids) }
+        val arrived = ids - known
+        LaunchedEffect(ids) { kotlinx.coroutines.delay(1500); known = known + ids }
         val lanes = Modifier.weight(1f)
         OnPaper { Row(lanes, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Lane(stringResource(R.string.arke_col_new), Gold, by[ArkeOrderRepository.NEW].orEmpty(), Modifier.weight(1f)) { o ->
-                OrderCard(o, vm.busyId == o.id, onReprint = if (o.isUber) ({ vm.reprint(context, o, staffName) }) else null) {
+                OrderCard(o, vm.busyId == o.id, onReprint = if (o.isUber) ({ vm.reprint(context, o, staffName) }) else null, pin = Sticky.PinRed, slap = o.id in arrived) {
                     if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     Button(onClick = { accepting = o }, enabled = vm.busyId == null, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f)) { Text(stringResource(R.string.arke_accept), fontWeight = FontWeight.Black) }
+                        modifier = Modifier.weight(1f)) { Text(stringResource(R.string.arke_accept), fontWeight = FontWeight.Black, maxLines = 1, softWrap = false) }
                     OutlinedButton(onClick = { rejecting = o }, enabled = vm.busyId == null) { Text(stringResource(R.string.arke_reject)) }
                 }
             }
             Lane(stringResource(R.string.arke_col_preparing), Sky, by[ArkeOrderRepository.ACCEPTED].orEmpty(), Modifier.weight(1f)) { o ->
-                OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }) {
+                OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }, pin = Sticky.PinBlue, slap = o.id in arrived) {
                     if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     Button(onClick = { vm.ready(context, o, staffName) }, enabled = vm.busyId == null,
                         colors = ButtonDefaults.buttonColors(containerColor = Sky), modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.arke_ready), fontWeight = FontWeight.Black)
+                        Text(stringResource(R.string.arke_ready), fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(onClick = { rejecting = o }, enabled = vm.busyId == null) { Text(stringResource(R.string.arke_reject)) }
                 }
             }
             Lane(stringResource(R.string.arke_col_ready), Green, by[ArkeOrderRepository.READY].orEmpty(), Modifier.weight(1f)) { o ->
-                OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }) {
+                OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }, pin = Sticky.PinGreen) {
                     if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     if (o.isDelivery) {
                         Button(onClick = { vm.out(context, o, staffName) }, enabled = vm.busyId == null,
                             colors = ButtonDefaults.buttonColors(containerColor = Sky), modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.DeliveryDining, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.arke_out), fontWeight = FontWeight.Black)
+                            Text(stringResource(R.string.arke_out), fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(onClick = { rejecting = o }, enabled = vm.busyId == null) { Text(stringResource(R.string.arke_reject)) }
                     } else {
                         Button(onClick = { vm.pickedUp(context, o, staffName) }, enabled = vm.busyId == null,
                             colors = ButtonDefaults.buttonColors(containerColor = Green), modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.arke_picked_up), fontWeight = FontWeight.Black)
+                            Text(stringResource(R.string.arke_picked_up), fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
             if (vm.orders.any { it.isDelivery }) {
                 Lane(stringResource(R.string.arke_col_out), Purple, by[ArkeOrderRepository.OUT_FOR_DELIVERY].orEmpty(), Modifier.weight(1f)) { o ->
-                    OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }) {
+                    OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }, pin = Sticky.PinPurple) {
                         if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                         Button(onClick = { vm.delivered(context, o, staffName) }, enabled = vm.busyId == null,
                             colors = ButtonDefaults.buttonColors(containerColor = Green), modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.arke_delivered), fontWeight = FontWeight.Black)
+                            Text(stringResource(R.string.arke_delivered), fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(onClick = { bringingBack = o }, enabled = vm.busyId == null) { Text(stringResource(R.string.arke_back)) }
                     }
@@ -251,21 +263,56 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
         val done = vm.orders.filter { !it.open }
         if (done.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.arke_done_today), fontWeight = FontWeight.Bold, color = screenMuted)
-            // Scrolls sideways: a full row used to squeeze the last one. What Uber wasn't told comes first, so it is seen.
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                done.sortedByDescending { it.uber_not_told }.take(8).forEach { o ->
-                    val label = when (o.status) {
-                        ArkeOrderRepository.REJECTED -> if (o.auto_rejected) R.string.arke_status_auto_rejected else R.string.arke_status_rejected
-                        ArkeOrderRepository.DELIVERED -> R.string.arke_status_delivered
-                        ArkeOrderRepository.CANCELLED -> R.string.arke_status_cancelled
-                        else -> R.string.arke_status_picked_up
+            // Today's finished orders: a pile of notes; tap it to go through them.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pileOpen = true }.padding(vertical = 2.dp)) {
+                Box(Modifier.width(92.dp).height(46.dp)) {
+                    done.take(3).reversed().forEachIndexed { i, o ->
+                        Box(Modifier.offset(x = (i * 6).dp, y = (i * 3).dp).graphicsLayer { rotationZ = Sticky.lay(o.id).rotation * 2f }
+                            .size(64.dp, 38.dp).background(notePaper(o)).background(Color.Black.copy(alpha = 0.04f)))
                     }
-                    AssistChip(onClick = {}, label = {
-                        Text(color = screenText, text = "${o.pickup_code ?: ""} ${o.customer_name} · " + stringResource(label) +
-                            if (o.uber_not_told) " · " + stringResource(R.string.arke_uber_not_told) else "")
-                    })
                 }
+                Text(stringResource(R.string.arke_done_today) + " · ${done.size}", fontWeight = FontWeight.Bold, color = screenMuted)
+                if (done.any { it.uber_not_told }) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.arke_uber_not_told), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (pileOpen) OnPaper {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { pileOpen = false }) {
+            Column(Modifier.widthIn(min = 420.dp, max = 520.dp).heightIn(max = 640.dp).noteBoard(RoundedCornerShape(22.dp)).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.arke_done_today), fontWeight = FontWeight.Black, fontSize = 20.sp, color = Sticky.Ink, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { pileOpen = false }) { Icon(Icons.Default.Close, null, tint = Sticky.Ink) }
+                }
+                val pile = vm.orders.filter { !it.open }.sortedWith(compareByDescending<Order> { it.uber_not_told }.thenByDescending { it.paid_at ?: "" })
+                NotePile(
+                    pile, key = { it.id }, paper = { notePaper(it) },
+                    mark = { o -> doneStamp(o)?.let { (label, color) ->
+                        Stamp(stringResource(label), color, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 26.dp)) } },
+                    header = { o, _ ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(o.pickup_code ?: "", fontFamily = Sticky.Hand, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = Sticky.Ink)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(o.customer_name, fontWeight = FontWeight.Bold, color = Sticky.Ink, maxLines = 1)
+                                Text(clock(o.paid_at) + " · " + money(o.total_cents), color = Sticky.InkSoft, fontSize = 13.sp)
+                            }
+                            Spacer(Modifier.width(90.dp))   // the stamp's place
+                        }
+                        if (o.uber_not_told) Text(stringResource(R.string.arke_uber_not_told), color = Sticky.StampRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    },
+                    body = { o ->
+                        o.items.forEach { l ->
+                            Text("${l.quantity} × ${l.name}", fontWeight = FontWeight.Bold, color = Sticky.Ink)
+                            l.options.forEach { Text("   + $it", fontSize = 13.sp, color = Sticky.InkSoft) }
+                        }
+                        o.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = Sticky.Ink, modifier = Modifier.padding(top = 4.dp).background(Color(0x66FFF176)).padding(4.dp)) }
+                        if (o.isDelivery) o.delivery_address?.let { Text(it.street, color = Sticky.InkSoft, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+                    }
+                )
             }
         }
     }
@@ -352,7 +399,7 @@ private fun UberStatusDialog(vm: ArkeViewModel, staffName: String?, onDismiss: (
 
 @Composable
 private fun Lane(title: String, color: Color, orders: List<Order>, modifier: Modifier, card: @Composable (Order) -> Unit) {
-    Column(modifier.fillMaxHeight().background(Color(0xFFF8FAFC), RoundedCornerShape(16.dp)).padding(10.dp)) {
+    Column(modifier.fillMaxHeight().noteBoard().padding(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).background(color, RoundedCornerShape(5.dp)))
             Spacer(Modifier.width(6.dp))
@@ -364,7 +411,7 @@ private fun Lane(title: String, color: Color, orders: List<Order>, modifier: Mod
         if (orders.isEmpty()) {
             Text(stringResource(R.string.arke_none), color = Color.Gray, modifier = Modifier.padding(8.dp))
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp)) {
                 items(orders.sortedBy { it.paid_at ?: "" }, key = { it.id }) { card(it) }
             }
         }
@@ -442,25 +489,24 @@ private fun MapDialog(url: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
+private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, pin: Color? = null, slap: Boolean = false, actions: @Composable RowScope.() -> Unit) {
     val hurry = urgent(o)
-    Card(colors = CardDefaults.cardColors(containerColor = if (hurry) Color(0xFFFEE2E2) else Color.White), elevation = CardDefaults.cardElevation(2.dp),
-        border = if (hurry) androidx.compose.foundation.BorderStroke(3.dp, Color(0xFFDC2626)) else null) {
-        Column(Modifier.padding(12.dp)) {
+    // A sticky note: its paper says what kind of order it is, its pin which stage (red = about to be lost).
+    StickyNote(
+        paper = notePaper(o), seed = o.id, pin = if (hurry) Sticky.PinRed else pin, slap = slap,
+        tape = if (o.scheduled_for != null && o.open) dayClock(o.scheduled_for) else null,
+        curl = !o.note.isNullOrBlank()
+    ) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(o.pickup_code ?: "", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Sky)
+                Text(o.pickup_code ?: "", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Sticky.Ink, fontFamily = Sticky.Hand)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     // Four lanes leave little room beside the order number: the badges go under the name, never squeezed.
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(o.customer_name, fontWeight = FontWeight.Black, fontSize = 17.sp)
-                        if (o.isUber) {
-                            Surface(color = Color.Black, shape = RoundedCornerShape(6.dp)) {
-                                Text("Uber Eats", color = Color(0xFF06C167), fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                            }
-                        }
+                        if (o.isUber) Stamp("UBER EATS", Color(0xFF111111), tilt = -6f)
                         if (o.isDelivery) {
                             Surface(color = Purple, shape = RoundedCornerShape(6.dp)) {
                                 Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -479,7 +525,7 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 }
             }
             if (o.scheduled_for != null && o.open) {
-                Surface(color = Gold, shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Surface(color = Color.Black.copy(alpha = 0.08f), shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Schedule, null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -488,12 +534,12 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 }
             }
             minutesLeft(o)?.let { m ->
-                Text(stringResource(R.string.arke_accept_left, m.coerceAtLeast(0)), color = if (hurry) Color(0xFFDC2626) else Color.Gray,
+                Text(stringResource(R.string.arke_accept_left, m.coerceAtLeast(0)), color = if (hurry) Sticky.StampRed else Sticky.InkSoft,
                     fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
             if (o.ready_by != null && (o.status == ArkeOrderRepository.ACCEPTED || o.promisesArrival && o.open && o.status != ArkeOrderRepository.NEW)) {
                 Text(stringResource(if (o.promisesArrival) R.string.arke_arrive_by else R.string.arke_ready_by, dayClock(o.ready_by)),
-                    color = Gold, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
+                    color = Color(0xFF9A3412), fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
             }
             if (o.uberDone) {
                 Surface(color = Color(0xFFD1FAE5), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -524,20 +570,22 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                         fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            Divider(Modifier.padding(vertical = 8.dp))
+            // A pencil line across the paper.
+            Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(Sticky.Ink.copy(alpha = 0.18f)))
             o.items.forEach { l ->
-                Text("${l.quantity} × ${l.name}", fontWeight = FontWeight.Bold)
-                l.options.forEach { Text("   + $it", fontSize = 13.sp, color = Sky) }
+                Text("${l.quantity} × ${l.name}", fontWeight = FontWeight.Bold, color = Sticky.Ink)
+                l.options.forEach { Text("   + $it", fontSize = 13.sp, color = Sticky.InkSoft) }
                 l.note?.takeIf { it.isNotBlank() }?.let {
                     if (it.startsWith("ALLERGY")) Text("   * $it", fontSize = 15.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Black)
                     else Text("   * $it", fontSize = 13.sp, color = Color.Gray)
                 }
             }
             o.note?.takeIf { it.isNotBlank() }?.let {
-                Surface(color = Color(0xFFFFF7E6), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    Text(it, fontWeight = FontWeight.Bold, color = if (it.startsWith("ALLERGY")) Color(0xFFDC2626) else Color.Unspecified,
-                        modifier = Modifier.padding(8.dp))
-                }
+                // The customer's note, under a stroke of highlighter (allergies in red marker).
+                val allergy = it.startsWith("ALLERGY")
+                Text(it, fontWeight = FontWeight.Bold, color = if (allergy) Sticky.StampRed else Sticky.Ink,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                        .background(if (allergy) Color(0x33E53935) else Color(0x66FFF176), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 4.dp))
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // One text that wraps, so the print button always keeps its width (a tip used to squeeze it to a letter a line).
@@ -546,7 +594,7 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                     if (o.tip_cents > 0) stringResource(R.string.arke_tip, money(o.tip_cents)) else null,
                     if (o.delivery_fee_cents > 0) stringResource(R.string.arke_fee, money(o.delivery_fee_cents)) else null
                 ).joinToString(" · ")
-                Text(summary, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(summary, color = Sticky.InkSoft, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 if (onReprint != null) TextButton(onClick = onReprint) {
                     Icon(Icons.Default.Print, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.arke_reprint), fontSize = 12.sp, maxLines = 1, softWrap = false)
@@ -557,6 +605,22 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
             else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
         }
     }
+}
+
+/** The stamp on a finished order's note: what became of it. */
+private fun doneStamp(o: Order): Pair<Int, Color>? = when (o.status) {
+    ArkeOrderRepository.REJECTED -> (if (o.auto_rejected) R.string.arke_status_auto_rejected else R.string.arke_status_rejected) to Sticky.StampRed
+    ArkeOrderRepository.CANCELLED -> R.string.arke_status_cancelled to Sticky.StampRed
+    ArkeOrderRepository.DELIVERED -> R.string.arke_status_delivered to Color(0xFF1B5E20)
+    ArkeOrderRepository.PICKED_UP -> R.string.arke_status_picked_up to Color(0xFF1B5E20)
+    else -> null
+}
+
+/** The paper of an order's note: Uber mint, delivery lavender, pickup sky (the owner's palette, 2026-12-05). */
+private fun notePaper(o: Order): Color = when {
+    o.isUber -> Sticky.Mint
+    o.isDelivery -> Sticky.Lavender
+    else -> Sticky.Sky
 }
 
 @Composable
