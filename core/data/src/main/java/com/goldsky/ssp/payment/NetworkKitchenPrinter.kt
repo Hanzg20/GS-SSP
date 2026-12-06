@@ -22,7 +22,7 @@ import java.util.Locale
 object NetworkKitchenPrinter {
     private const val TAG = "KitchenPrinter"
     const val DEFAULT_PORT = 9100
-    private const val WIDTH = 48          // 80 mm, font A
+    const val WIDTH = 48                  // 80 mm, font A
     private const val CONNECT_MS = 3000
     private val GBK: Charset = Charset.forName("GBK")
 

@@ -66,6 +66,7 @@ object DeviceRepository {
     private const val KEY_BUSINESS_TYPE = "business_type"
     private const val KEY_KITCHEN_PRINTER = "kitchen_printer"
     private const val KEY_KITCHEN_PAPER = "kitchen_paper"
+    private const val KEY_PDF_PRINTER = "pdf_printer"
     private const val KEY_KITCHEN_DISPLAY = "kitchen_display"
     private const val KEY_RECEIPT_PRINTER = "receipt_printer"
     private const val KEY_DRAWER_PRINTER = "drawer_printer"
@@ -243,6 +244,12 @@ object DeviceRepository {
      */
     fun isKitchenPaper(): Boolean = prefs()?.getBoolean(KEY_KITCHEN_PAPER, true) ?: true
     fun persistKitchenPaper(on: Boolean) { prefs()?.edit()?.putBoolean(KEY_KITCHEN_PAPER, on)?.apply() }
+
+    /** Until the store sets it: an app on hardware with no printer of its own (Ourea's tablets) says true. */
+    @Volatile var pdfPrinterDefault = false
+    /** "No printer: save as PDF" (PdfPrinter): prints with no network printer set become PDF files. */
+    fun isPdfPrinter(): Boolean = prefs()?.getBoolean(KEY_PDF_PRINTER, pdfPrinterDefault) ?: pdfPrinterDefault
+    fun persistPdfPrinter(on: Boolean) { prefs()?.edit()?.putBoolean(KEY_PDF_PRINTER, on)?.apply() }
 
     /** This terminal is the kitchen display (Ourea opens on the tickets, no sign-in). */
     fun isKitchenDisplay(): Boolean = prefs()?.getBoolean(KEY_KITCHEN_DISPLAY, false) ?: false

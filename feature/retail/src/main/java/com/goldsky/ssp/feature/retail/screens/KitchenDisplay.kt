@@ -15,6 +15,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -182,29 +186,60 @@ class KitchenViewModel : ViewModel() {
     }
 }
 
-private val KdsBackground = Color(0xFF0B1017)
-private val KdsPanel = Color(0xFF121A24)
-private val KdsCard = Color(0xFF18212D)
-private val KdsLine = Color(0xFF243041)
-private val KdsText = Color(0xFFF2F4F7)
-private val KdsMuted = Color(0xFF8D99A8)
-private val KdsGreen = Color(0xFF22A06B)
-private val KdsAmber = Color(0xFFE5A50A)
-private val KdsRed = Color(0xFFE5484D)
-private val KdsSky = Color(0xFF3FA9F5)
-private val KdsGold = Color(0xFFD4A62A)
+// ---- Look: glass-ui v2, Night (owner 2026-12-05: "glass v2", frosted glass). Values are glass-ui's night
+// tokens (gs-ssp-cmp/src/glass/tokens.css): panels rgba(16,19,27,.62) with a white .10 edge, tiles, pill
+// buttons, the white "main" button, good / watch / act. Compose can't blur what is behind a view below
+// Android 12, so the glass sits on a soft, already-blurred scene (gradient + three glows): the same look,
+// on every terminal.
+private val GlScene = Color(0xFF0A0D14)
+private val GlPanel = Color(0x9E10131B)          // --lk-panel  rgba(16,19,27,.62)
+private val GlTile = Color(0xB81E222D)           // --lk-tile, a little clearer so the glow shows through
+private val GlEdge = Color(0x1AFFFFFF)           // --lk-panel-edge rgba(255,255,255,.10)
+private val GlHairline = Color(0x24FFFFFF)       // --lk-hairline .14
+private val GlSoft = Color(0x14FFFFFF)           // --lk-soft .08
+private val GlText1 = Color(0xFFF5F5F7)
+private val GlText2 = Color(0xFFC9CBD3)
+private val GlText3 = Color(0xFFA3A6B1)
+private val GlMain = Color(0xFFFFFFFF)           // --lk-main (night)
+private val GlMainText = Color(0xFF0A0A0B)
+private val GlAccent = Color(0xFF7AA7FF)         // --lk-accent / people
+private val GlCrew = Color(0xFF9AA3FF)
+private val GlRoute = Color(0xFF3CC9B8)
+private val GlDay = Color(0xFFB49CFF)
+private val GlGood = Color(0xFF4ADE80)
+private val GlWatch = Color(0xFFFBBF24)
+private val GlAct = Color(0xFFFF8A80)
+/** The counter's "Ready: T4" bar sits on the light counter screens, not on the glass. */
+private val ReadyGreen = Color(0xFF1E7F4F)
+private val GlPanelShape = RoundedCornerShape(28.dp)   // --lk-radius-panel
+private val GlTileShape = RoundedCornerShape(18.dp)    // --lk-radius-tile
 
 private fun levelColor(l: Kds.Level) = when (l) {
-    Kds.Level.FRESH -> KdsGreen
-    Kds.Level.AMBER -> KdsAmber
-    Kds.Level.LATE -> KdsRed
+    Kds.Level.FRESH -> GlGood
+    Kds.Level.AMBER -> GlWatch
+    Kds.Level.LATE -> GlAct
 }
+
+/** The night scene behind the glass: deep blue-black and three soft glows (accent, violet, teal). */
+private fun Modifier.glassScene(): Modifier = this.background(GlScene).drawBehind {
+    val w = size.width; val h = size.height
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF0E1424), Color(0xFF0A0D14), Color(0xFF0C1018))))
+    drawCircle(Brush.radialGradient(listOf(GlAccent.copy(alpha = 0.26f), Color.Transparent), Offset(w * 0.12f, h * 0.05f), w * 0.55f), w * 0.55f, Offset(w * 0.12f, h * 0.05f))
+    drawCircle(Brush.radialGradient(listOf(GlDay.copy(alpha = 0.20f), Color.Transparent), Offset(w * 0.88f, h * 0.30f), w * 0.45f), w * 0.45f, Offset(w * 0.88f, h * 0.30f))
+    drawCircle(Brush.radialGradient(listOf(GlRoute.copy(alpha = 0.16f), Color.Transparent), Offset(w * 0.45f, h * 1.05f), w * 0.5f), w * 0.5f, Offset(w * 0.45f, h * 1.05f))
+}
+
+/** A glass surface: translucent fill, a hairline edge, and the light catching its top edge. */
+private fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape, fill: Color = GlPanel, edge: Color = GlEdge, edgeWidth: androidx.compose.ui.unit.Dp = 1.dp): Modifier =
+    this.clip(shape).background(fill)
+        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 0.18f to Color.Transparent))
+        .border(edgeWidth, edge, shape)
 
 /**
  * The kitchen display: open tickets oldest first, each with its age (green, amber
  * after 5 min, red after 10), DONE takes it off the line; Recall brings back one of
  * the last done; "All day" counts every dish still to make. A cook can tap a line to
- * strike it (this screen only). Dark and big, to read from the pass. [onExit] leaves
+ * strike it (this screen only). Big type, to read from the pass. [onExit] leaves
  * the mode (the caller asks for a manager first).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -221,23 +256,25 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
     val waiting = levels.count { it == Kds.Level.AMBER }
     val late = levels.count { it == Kds.Level.LATE }
 
-    Column(Modifier.fillMaxSize().background(KdsBackground)) {
+    Column(Modifier.fillMaxSize().glassScene()) {
+        // The top bar: a floating glass panel.
         Row(
-            Modifier.fillMaxWidth().background(KdsPanel).padding(horizontal = 20.dp, vertical = 10.dp),
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).fillMaxWidth().glass(GlPanelShape)
+                .padding(start = 22.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(12.dp).clip(CircleShape).background(if (vm.offline) KdsRed else KdsGreen))
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.kds_title), color = KdsText, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            Box(Modifier.size(10.dp).clip(CircleShape).background(if (vm.offline) GlAct else GlGood))
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.kds_title), color = GlText1, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
             Spacer(Modifier.width(18.dp))
-            KdsCountPill(stringResource(R.string.kds_open_count, vm.open.size), KdsText, KdsLine)
-            if (waiting > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_waiting_count, waiting), Color.Black, KdsAmber) }
-            if (late > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_late_count, late), Color.White, KdsRed) }
+            KdsCountPill(stringResource(R.string.kds_open_count, vm.open.size), GlText1, GlSoft)
+            if (waiting > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_waiting_count, waiting), GlWatch, GlWatch.copy(alpha = 0.16f)) }
+            if (late > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_late_count, late), GlAct, GlAct.copy(alpha = 0.18f)) }
             if (vm.offline) {
                 Spacer(Modifier.width(14.dp))
-                Icon(Icons.Default.WifiOff, null, tint = KdsRed)
+                Icon(Icons.Default.WifiOff, null, tint = GlAct)
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.kds_offline), color = KdsRed, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                Text(stringResource(R.string.kds_offline), color = GlAct, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Spacer(Modifier.weight(1f))
@@ -245,32 +282,37 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             KdsHeaderButton(Icons.Default.History, stringResource(R.string.kds_recall), enabled = vm.done.isNotEmpty()) { showRecall = true }
             Spacer(Modifier.width(18.dp))
-            Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)), color = KdsText, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)), color = GlText1, fontSize = 28.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
             Spacer(Modifier.width(6.dp))
-            IconButton(onClick = onExit) { Icon(Icons.Default.ExitToApp, stringResource(R.string.kds_exit), tint = KdsMuted) }
+            IconButton(onClick = onExit) { Icon(Icons.Default.ExitToApp, stringResource(R.string.kds_exit), tint = GlText3) }
         }
 
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (!vm.loaded) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (vm.offline) Text(stringResource(R.string.kds_offline), color = KdsRed, fontSize = 22.sp)
-                        else CircularProgressIndicator(color = KdsSky)
+                        if (vm.offline) Text(stringResource(R.string.kds_offline), color = GlAct, fontSize = 22.sp)
+                        else CircularProgressIndicator(color = GlAccent)
                     }
                 } else if (vm.open.isEmpty()) {
-                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(Icons.Default.CheckCircle, null, tint = KdsGreen.copy(alpha = 0.8f), modifier = Modifier.size(88.dp))
-                        Spacer(Modifier.height(16.dp))
-                        Text(stringResource(R.string.kds_empty_title), color = KdsText, fontSize = 30.sp, fontWeight = FontWeight.Black)
-                        Spacer(Modifier.height(6.dp))
-                        Text(stringResource(R.string.kds_empty), color = KdsMuted, fontSize = 18.sp)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(Modifier.glass(GlPanelShape).padding(horizontal = 56.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(84.dp).clip(CircleShape).background(GlGood.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Check, null, tint = GlGood, modifier = Modifier.size(48.dp))
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            Text(stringResource(R.string.kds_empty_title), color = GlText1, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(6.dp))
+                            Text(stringResource(R.string.kds_empty), color = GlText3, fontSize = 18.sp)
+                        }
                     }
                 } else {
                     LazyVerticalStaggeredGrid(
                         columns = StaggeredGridCells.Adaptive(minSize = 280.dp),
-                        contentPadding = PaddingValues(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalItemSpacing = 14.dp,
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalItemSpacing = 16.dp,
                         modifier = Modifier.fillMaxSize()
                     ) {
                         staggeredItems(vm.open, key = { it.id }) { t ->
@@ -286,60 +328,66 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
 
     if (showRecall) {
         Dialog(onDismissRequest = { showRecall = false }) {
-            Surface(shape = RoundedCornerShape(18.dp), color = KdsCard) {
-                Column(Modifier.padding(20.dp).widthIn(min = 380.dp)) {
-                    Text(stringResource(R.string.kds_recall_title), color = KdsText, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                    Spacer(Modifier.height(12.dp))
-                    LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(vm.done, key = { it.id }) { t ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(KdsBackground)
-                                    .clickable { vm.recall(t); showRecall = false }.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                KdsKindIcon(t, 40.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(ticketTitle(t), color = KdsText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                        Kds.localTime(t.done_at, vm.skew)?.let {
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(stringResource(R.string.kds_done_at, it), color = KdsMuted, fontSize = 14.sp)
-                                        }
+            Column(Modifier.glass(GlPanelShape, fill = Color(0xEB161A24)).padding(22.dp).widthIn(min = 400.dp)) {
+                Text(stringResource(R.string.kds_recall_title), color = GlText1, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(vm.done, key = { it.id }) { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(GlTileShape).background(GlSoft)
+                                .clickable { vm.recall(t); showRecall = false }.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            KdsKindIcon(t, 40.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(ticketTitle(t), color = GlText1, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Kds.localTime(t.done_at, vm.skew)?.let {
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(stringResource(R.string.kds_done_at, it), color = GlText3, fontSize = 14.sp)
                                     }
-                                    Text(t.lines.joinToString(", ") { "${it.quantity}× ${it.name}" }, color = KdsMuted, fontSize = 14.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Spacer(Modifier.width(10.dp))
-                                Icon(Icons.Default.Undo, null, tint = KdsSky)
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.kds_recall), color = KdsSky, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(t.lines.joinToString(", ") { "${it.quantity}× ${it.name}" }, color = GlText3, fontSize = 14.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Row(Modifier.clip(RoundedCornerShape(50)).background(GlAccent.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Undo, null, tint = GlAccent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.kds_recall), color = GlAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = { showRecall = false }, modifier = Modifier.align(Alignment.End)) {
-                        Text(stringResource(R.string.kds_close), color = KdsText, fontSize = 16.sp)
-                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.align(Alignment.End).clip(RoundedCornerShape(50)).background(GlSoft).clickable { showRecall = false }
+                    .padding(horizontal = 22.dp, vertical = 10.dp)) {
+                    Text(stringResource(R.string.kds_close), color = GlText1, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
     }
     vm.onlineNotReady?.let { code ->
         LaunchedEffect(code) { delay(8000); vm.onlineNotReady = null }
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
-            Surface(color = KdsAmber, shape = RoundedCornerShape(12.dp), modifier = Modifier.clickable { vm.onlineNotReady = null }) {
-                Text(stringResource(R.string.kds_online_not_ready, code), color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        Box(Modifier.fillMaxSize().padding(top = 96.dp, start = 24.dp, end = 24.dp), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.glass(RoundedCornerShape(50), fill = Color(0xE6302610), edge = GlWatch.copy(alpha = 0.5f)).clickable { vm.onlineNotReady = null }
+                .padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Warning, null, tint = GlWatch)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.kds_online_not_ready, code), color = GlWatch, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
     if (vm.failed) {
         LaunchedEffect(Unit) { delay(3000); vm.failed = false }
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.BottomCenter) {
-            Surface(color = KdsRed, shape = RoundedCornerShape(12.dp)) {
-                Text(stringResource(R.string.kds_not_saved), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+            Row(Modifier.glass(RoundedCornerShape(50), fill = Color(0xE6361A1A), edge = GlAct.copy(alpha = 0.5f)).padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.WifiOff, null, tint = GlAct)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.kds_not_saved), color = GlAct, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -347,41 +395,40 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
 
 @Composable
 private fun KdsCountPill(text: String, fg: Color, bg: Color) {
-    Surface(color = bg, shape = RoundedCornerShape(50)) {
-        Text(text, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+    Box(Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 14.dp, vertical = 5.dp)) {
+        Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
+/** glass-ui's .btn: a soft pill; selected = the white main button. */
 @Composable
 private fun KdsHeaderButton(icon: ImageVector, label: String, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
-    val fg = when { !enabled -> KdsMuted.copy(alpha = 0.45f); selected -> Color.Black; else -> KdsText }
-    Surface(
-        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(50),
-        color = if (selected) KdsSky else Color.Transparent,
-        border = BorderStroke(1.dp, if (selected) KdsSky else KdsLine)
+    val fg = when { !enabled -> GlText3.copy(alpha = 0.45f); selected -> GlMainText; else -> GlText1 }
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(if (selected) GlMain else GlSoft)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        }
+        Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 /** Every dish still to make, most first: what to fire in one go. */
 @Composable
 private fun KdsAllDayPanel(rows: List<Pair<String, Int>>) {
-    Column(Modifier.width(300.dp).fillMaxHeight().background(KdsPanel).padding(16.dp)) {
-        Text(stringResource(R.string.kds_all_day), color = KdsText, fontSize = 22.sp, fontWeight = FontWeight.Black)
-        Spacer(Modifier.height(10.dp))
-        if (rows.isEmpty()) Text(stringResource(R.string.kds_all_day_empty), color = KdsMuted, fontSize = 16.sp)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.padding(top = 16.dp, end = 16.dp, bottom = 16.dp).width(300.dp).fillMaxHeight().glass(GlPanelShape).padding(20.dp)) {
+        Text(stringResource(R.string.kds_all_day), color = GlText1, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        if (rows.isEmpty()) Text(stringResource(R.string.kds_all_day_empty), color = GlText3, fontSize = 16.sp)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(rows, key = { it.first }) { (name, qty) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("$qty", color = KdsSky, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(48.dp))
-                    Text(name, color = KdsText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth().clip(GlTileShape).background(GlSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("$qty", color = GlAccent, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+                    Text(name, color = GlText1, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(KdsLine))
             }
         }
     }
@@ -408,17 +455,18 @@ private fun ticketSubtitle(t: Ticket): String = when (t.kind) {
     else -> listOfNotNull(stringResource(if (t.takeout) R.string.kds_takeout else R.string.kds_dine_in), t.staff_name).joinToString(" · ")
 }
 
+/** glass-ui's .ic: the icon on a 12 % wash of its own colour, a rounded square. */
 @Composable
 private fun KdsKindIcon(t: Ticket, size: androidx.compose.ui.unit.Dp) {
     val (icon, tint) = when {
-        t.kind == "TABLE" -> Icons.Default.TableRestaurant to KdsGold
-        t.kind == "ONLINE" && t.delivery -> Icons.Default.DeliveryDining to Color(0xFFB794F6)
-        t.kind == "ONLINE" -> Icons.Default.ShoppingBag to KdsSky
-        t.takeout -> Icons.Default.TakeoutDining to KdsSky
-        else -> Icons.Default.Restaurant to KdsGold
+        t.kind == "TABLE" -> Icons.Default.TableRestaurant to GlWatch
+        t.kind == "ONLINE" && t.delivery -> Icons.Default.DeliveryDining to GlDay
+        t.kind == "ONLINE" -> Icons.Default.ShoppingBag to GlAccent
+        t.takeout -> Icons.Default.TakeoutDining to GlRoute
+        else -> Icons.Default.Restaurant to GlCrew
     }
-    Box(Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.58f))
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.56f))
     }
 }
 
@@ -426,93 +474,92 @@ private fun KdsKindIcon(t: Ticket, size: androidx.compose.ui.unit.Dp) {
 private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, onLine: (Int) -> Unit, onDone: () -> Unit) {
     val level = Kds.level(ageMs)
     val color = levelColor(level)
-    // A late ticket's border breathes, so it is seen from across the kitchen.
+    // A late ticket's edge breathes, so it is seen from across the kitchen.
     val pulse = if (level == Kds.Level.LATE) {
         val tr = rememberInfiniteTransition(label = "late")
-        tr.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "late").value
+        tr.animateFloat(0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "late").value
     } else 1f
     val isNew = ageMs < 45_000
-    Surface(shape = RoundedCornerShape(16.dp), color = KdsCard, border = BorderStroke(if (level == Kds.Level.FRESH) 1.dp else 3.dp,
-        if (level == Kds.Level.FRESH) KdsLine else color.copy(alpha = pulse))) {
-        Column {
-            Box(Modifier.fillMaxWidth().height(6.dp).background(color))
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                KdsKindIcon(t, 44.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(ticketTitle(t), color = KdsText, fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isNew) { KdsTag(stringResource(R.string.kds_new), Color.Black, KdsSky); Spacer(Modifier.width(6.dp)) }
-                        if (t.isUber) { KdsTag("Uber Eats", Color.White, Color.Black, BorderStroke(1.dp, Color(0xFF06C167))); Spacer(Modifier.width(6.dp)) }
-                        else if (t.kind == "ONLINE" && t.platform != null) { KdsTag(t.platform ?: "", Color.White, KdsLine); Spacer(Modifier.width(6.dp)) }
-                        val sub = ticketSubtitle(t)
-                        if (sub.isNotBlank()) Text(sub, color = KdsMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+    val edge = when (level) { Kds.Level.FRESH -> GlEdge; Kds.Level.AMBER -> color.copy(alpha = 0.75f); Kds.Level.LATE -> color.copy(alpha = pulse) }
+    Column(Modifier.glass(GlPanelShape, fill = GlTile, edge = edge, edgeWidth = if (level == Kds.Level.FRESH) 1.dp else 2.dp)
+        // the age's colour glowing in from the top
+        .background(Brush.verticalGradient(0f to color.copy(alpha = if (level == Kds.Level.FRESH) 0.10f else 0.20f), 0.35f to Color.Transparent))
+        .padding(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            KdsKindIcon(t, 46.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(ticketTitle(t), color = GlText1, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isNew) { KdsTag(stringResource(R.string.kds_new), GlMainText, GlAccent); Spacer(Modifier.width(6.dp)) }
+                    if (t.isUber) { KdsTag("Uber Eats", Color.White, Color.Black, BorderStroke(1.dp, Color(0xFF06C167))); Spacer(Modifier.width(6.dp)) }
+                    else if (t.kind == "ONLINE" && t.platform != null) { KdsTag(t.platform ?: "", GlText1, GlSoft); Spacer(Modifier.width(6.dp)) }
+                    val sub = ticketSubtitle(t)
+                    if (sub.isNotBlank()) Text(sub, color = GlText2, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Box(Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.18f)).border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(Kds.clock(ageMs), color = color, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                }
+                Kds.localTime(t.created_at, skew)?.let { Text(it, color = GlText3, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, end = 4.dp)) }
+            }
+        }
+        t.scheduled_for?.let {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(GlTileShape).background(GlWatch.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Schedule, null, tint = GlWatch, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Surface(color = color, shape = RoundedCornerShape(10.dp)) {
-                        Text(Kds.clock(ageMs), color = if (level == Kds.Level.AMBER) Color.Black else Color.White, fontSize = 22.sp,
-                            fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
-                    }
-                    Kds.localTime(t.created_at, skew)?.let { Text(it, color = KdsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp)) }
-                }
+                Text(stringResource(R.string.kds_scheduled, it), color = GlWatch, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
-            t.scheduled_for?.let {
-                Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(KdsAmber.copy(alpha = 0.15f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Schedule, null, tint = KdsAmber, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.kds_scheduled, it), color = KdsAmber, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(KdsLine))
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-                t.lines.forEachIndexed { i, line ->
-                    val off = i in struck
-                    val a = if (off) 0.38f else 1f
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onLine(i) }.padding(horizontal = 6.dp, vertical = 6.dp)) {
-                        Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(if (line.quantity > 1) KdsSky.copy(alpha = a) else KdsLine),
-                            contentAlignment = Alignment.Center) {
-                            if (off) Icon(Icons.Default.Check, null, tint = KdsGreen, modifier = Modifier.size(22.dp))
-                            else Text("${line.quantity}", color = if (line.quantity > 1) Color.Black else KdsText, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(line.name, color = KdsText.copy(alpha = a), fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                                textDecoration = if (off) TextDecoration.LineThrough else null)
-                            line.options.forEach { Text("+ $it", color = KdsMuted.copy(alpha = a), fontSize = 16.sp) }
-                            line.note?.let { KdsNote(it, a) }
-                        }
+        }
+        // The dishes, on a tile inside the glass.
+        Column(Modifier.fillMaxWidth().clip(GlTileShape).background(Color(0x0FFFFFFF)).heightIn(max = 460.dp)
+            .verticalScroll(rememberScrollState()).padding(6.dp)) {
+            t.lines.forEachIndexed { i, line ->
+                val off = i in struck
+                val a = if (off) 0.38f else 1f
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onLine(i) }.padding(horizontal = 8.dp, vertical = 7.dp)) {
+                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(if (line.quantity > 1 && !off) GlAccent else GlSoft),
+                        contentAlignment = Alignment.Center) {
+                        if (off) Icon(Icons.Default.Check, null, tint = GlGood, modifier = Modifier.size(22.dp))
+                        else Text("${line.quantity}", color = if (line.quantity > 1) GlMainText else GlText1, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     }
-                }
-                t.note?.takeIf { it.isNotBlank() }?.let {
-                    val allergy = Kds.isAllergy(it)
-                    Surface(color = (if (allergy) KdsRed else KdsAmber).copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.padding(6.dp).fillMaxWidth()) {
-                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (allergy) Icons.Default.Warning else Icons.Default.StickyNote2, null, tint = if (allergy) KdsRed else KdsAmber, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(it, color = if (allergy) KdsRed else KdsAmber, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(line.name, color = GlText1.copy(alpha = a), fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                            textDecoration = if (off) TextDecoration.LineThrough else null)
+                        line.options.forEach { Text("+ $it", color = GlText2.copy(alpha = a), fontSize = 16.sp) }
+                        line.note?.let { KdsNote(it, a) }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            val allStruck = t.lines.isNotEmpty() && struck.size >= t.lines.size
-            Button(
-                onClick = onDone,
-                colors = ButtonDefaults.buttonColors(containerColor = KdsGreen, contentColor = Color.White),
-                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
-                modifier = Modifier.fillMaxWidth().height(64.dp)
-            ) {
-                Icon(Icons.Default.Check, null, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.kds_done), fontSize = 22.sp, fontWeight = FontWeight.Black)
-                if (struck.isNotEmpty() && !allStruck) {
-                    Spacer(Modifier.width(10.dp))
-                    Text("${struck.size}/${t.lines.size}", fontSize = 16.sp, color = KdsMuted)
+            t.note?.takeIf { it.isNotBlank() }?.let {
+                val allergy = Kds.isAllergy(it)
+                val c = if (allergy) GlAct else GlWatch
+                Row(Modifier.padding(4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.copy(alpha = 0.14f)).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (allergy) Icons.Default.Warning else Icons.Default.StickyNote2, null, tint = c, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(it, color = c, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // glass-ui's main button: white pill, dark text.
+        Row(
+            Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(50)).background(GlMain).clickable(onClick = onDone),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Check, null, tint = GlMainText, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.kds_done), color = GlMainText, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+            if (struck.isNotEmpty() && struck.size < t.lines.size) {
+                Spacer(Modifier.width(10.dp))
+                Text("${struck.size}/${t.lines.size}", fontSize = 16.sp, color = GlMainText.copy(alpha = 0.5f), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -520,18 +567,18 @@ private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, 
 
 @Composable
 private fun KdsTag(text: String, fg: Color, bg: Color, border: BorderStroke? = null) {
-    Surface(color = bg, shape = RoundedCornerShape(6.dp), border = border) {
-        Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    Surface(color = bg, shape = RoundedCornerShape(50), border = border) {
+        Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
 
 @Composable
 private fun KdsNote(note: String, alpha: Float) {
     if (Kds.isAllergy(note)) Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.Warning, null, tint = KdsRed.copy(alpha = alpha), modifier = Modifier.size(16.dp))
+        Icon(Icons.Default.Warning, null, tint = GlAct.copy(alpha = alpha), modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
-        Text(note, color = KdsRed.copy(alpha = alpha), fontSize = 17.sp, fontWeight = FontWeight.Black)
-    } else Text("* $note", color = KdsAmber.copy(alpha = alpha), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(note, color = GlAct.copy(alpha = alpha), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    } else Text("* $note", color = GlWatch.copy(alpha = alpha), fontSize = 16.sp)
 }
 
 /**
@@ -621,19 +668,19 @@ fun KitchenReadyBar() {
     LaunchedEffect(Unit) { watch.start(context) }
     if (watch.ready.isEmpty()) return
     androidx.compose.foundation.lazy.LazyRow(
-        modifier = Modifier.fillMaxWidth().background(KdsGreen.copy(alpha = 0.12f)),
+        modifier = Modifier.fillMaxWidth().background(ReadyGreen.copy(alpha = 0.12f)),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        item { Text(stringResource(R.string.kds_ready_bar), color = KdsGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+        item { Text(stringResource(R.string.kds_ready_bar), color = ReadyGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
         items(watch.ready, key = { it.id }) { t ->
             Row(
-                Modifier.clip(RoundedCornerShape(20.dp)).background(KdsGreen).clickable { watch.dismiss(t) }
+                Modifier.clip(RoundedCornerShape(20.dp)).background(ReadyGreen).clickable { watch.dismiss(t) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(ticketTitle(t), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                Text(if (t.kind == "TABLE") stringResource(R.string.kds_table, t.table_name ?: "?") else ticketTitle(t), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                 val sub = ticketSubtitle(t)
                 if (sub.isNotBlank()) {
                     Spacer(Modifier.width(8.dp))

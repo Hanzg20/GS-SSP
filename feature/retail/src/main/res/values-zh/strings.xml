@@ -663,4 +663,16 @@
     <string name="kds_new">新</string>
     <string name="kds_done_at">%1$s 出餐</string>
     <string name="kds_ready_bar">出餐了：</string>
+    <string name="pdf_printer">没有打印机：存成 PDF</string>
+    <string name="pdf_printer_hint">没设网络打印机时，小票、厨房单和报表按打印出来的样子存成 PDF，保存在这台设备上。</string>
+    <string name="pdf_test">测试页</string>
+    <string name="pdf_saved">已存的 PDF（%1$d）</string>
+    <string name="pdf_none">还没有 PDF。</string>
+    <string name="pdf_share">分享</string>
+    <string name="pdf_close">关闭</string>
+    <string name="pdf_kind_receipt">小票</string>
+    <string name="pdf_kind_kitchen">厨房单</string>
+    <string name="pdf_kind_report">报表</string>
+    <string name="pdf_kind_bill">账单</string>
+    <string name="pdf_kind_test">测试</string>
 </resources>

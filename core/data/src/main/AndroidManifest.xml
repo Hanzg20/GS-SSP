@@ -28,5 +28,15 @@
             android:name="com.goldsky.ssp.payment.DeviceSecretProvider"
             android:authorities="${applicationId}.devicesecret"
             android:exported="true" />
+        <!-- PdfPrinter: a saved receipt / kitchen ticket PDF handed to a viewer or a share target. -->
+        <provider
+            android:name="com.goldsky.ssp.payment.PdfFileProvider"
+            android:authorities="${applicationId}.prints"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/pdf_print_paths" />
+        </provider>
     </application>
 </manifest>

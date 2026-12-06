@@ -113,7 +113,11 @@ fun SettingsScreen(showBusinessType: Boolean = false, manageTables: Boolean = fa
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(Modifier.padding(16.dp)) { com.goldsky.ssp.feature.retail.dine.ReceiptPrinterSettings() }
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        com.goldsky.ssp.feature.retail.dine.ReceiptPrinterSettings()
+                        Divider()
+                        com.goldsky.ssp.feature.retail.dine.PdfPrinterSettings()
+                    }
                 }
                 // Restaurants: where kitchen tickets go.
                 if (businessType != DeviceRepository.BusinessType.RETAIL) {

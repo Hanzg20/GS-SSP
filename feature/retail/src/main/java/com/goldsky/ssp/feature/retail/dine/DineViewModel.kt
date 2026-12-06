@@ -275,7 +275,7 @@ class DineViewModel : ViewModel() {
         val c = check ?: return
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                ReceiptPrinterManager.printLines(context, billLines(c), DeviceRepository.getPersistedHardwareVendor())
+                ReceiptPrinterManager.printLines(context, billLines(c), DeviceRepository.getPersistedHardwareVendor(), pdfKind = "bill")
             }
             DineRepository.updateCheck(c.check.id, status = "BILLED")
             refreshNow()

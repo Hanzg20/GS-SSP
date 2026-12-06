@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Ourea's tablets have no printer of their own: until a printer is set, prints are saved as PDF (Settings).
+        com.goldsky.ssp.payment.DeviceRepository.pdfPrinterDefault = true
         openOnlineIfAsked(intent)
 
         // Config and hardware/payment providers: OureaApplication.

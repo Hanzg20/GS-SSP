@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PdfPrinter's folder, shared to a mail / Drive app from Settings > Saved PDFs. -->
+<paths>
+    <external-files-path name="prints_ext" path="prints/" />
+    <files-path name="prints" path="prints/" />
+</paths>

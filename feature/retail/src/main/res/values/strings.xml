@@ -664,4 +664,16 @@
     <string name="kds_new">NEW</string>
     <string name="kds_done_at">done %1$s</string>
     <string name="kds_ready_bar">Ready:</string>
+    <string name="pdf_printer">No printer: save as PDF</string>
+    <string name="pdf_printer_hint">Receipts, kitchen tickets and reports with no network printer set are saved on this terminal as PDF files, laid out as they would print.</string>
+    <string name="pdf_test">Test page</string>
+    <string name="pdf_saved">Saved PDFs (%1$d)</string>
+    <string name="pdf_none">No PDFs yet.</string>
+    <string name="pdf_share">Share</string>
+    <string name="pdf_close">Close</string>
+    <string name="pdf_kind_receipt">Receipt</string>
+    <string name="pdf_kind_kitchen">Kitchen ticket</string>
+    <string name="pdf_kind_report">Report</string>
+    <string name="pdf_kind_bill">Bill</string>
+    <string name="pdf_kind_test">Test</string>
 </resources>

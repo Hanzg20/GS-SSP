@@ -95,9 +95,18 @@ object ReceiptPrinterManager {
             if (warning.isEmpty() && NetworkKitchenPrinter.printTicket(host, DeviceRepository.getKitchenPrinterPort(), ticket)) return true
             if (warning.isNotEmpty() && NetworkKitchenPrinter.print(host, DeviceRepository.getKitchenPrinterPort(), warning.map { NetworkKitchenPrinter.Line(it, bold = true, center = true) } + NetworkKitchenPrinter.ticketLines(ticket))) return true
             Log.w(TAG, "Kitchen printer unreachable, ticket printed on this terminal")
+            if (DeviceRepository.isPdfPrinter()) return pdfTicket(context, ticket, warning + listOf("!! 厨房打印机连不上 !!", "!! KITCHEN PRINTER OFFLINE !!"))
             return printLines(context, warning + listOf("!! 厨房打印机连不上 !!", "!! KITCHEN PRINTER OFFLINE !!") + kitchenTicketLines(ticket), vendor)
         }
+        if (DeviceRepository.isPdfPrinter()) return pdfTicket(context, ticket, warning)
         return printLines(context, warning + kitchenTicketLines(ticket), vendor)
+    }
+
+    /** No printer: the kitchen ticket as the 80 mm kitchen printer would print it, as a PDF. */
+    private fun pdfTicket(context: Context, ticket: com.goldsky.ssp.model.KitchenTicket, warning: List<String>): Boolean {
+        val lines = warning.map { NetworkKitchenPrinter.Line(it, bold = true, center = true) } + NetworkKitchenPrinter.ticketLines(ticket)
+        val tag = ticket.onlineCode ?: ticket.table?.let { "T$it" } ?: "%03d".format(ticket.number)
+        return PdfPrinter.save(context, "kitchen", lines, NetworkKitchenPrinter.WIDTH, tag) != null
     }
 
     internal fun kitchenTicketLines(t: com.goldsky.ssp.model.KitchenTicket): List<String> {
@@ -159,8 +168,9 @@ object ReceiptPrinterManager {
         if (t.note.isBlank()) emptyList() else listOf("Note 备注: ${t.note.trim()}")
 
     /** Prints [lines] as they are (reports), then feeds and cuts. */
-    fun printLines(context: Context, lines: List<String>, vendor: String): Boolean {
-        networkPrint(lines)?.let { return it }
+    fun printLines(context: Context, lines: List<String>, vendor: String, pdfKind: String = "report"): Boolean {
+        networkPrint(lines)?.let { ok -> return ok || pdfFallback(context, pdfKind, lines, null) }
+        if (DeviceRepository.isPdfPrinter()) return PdfPrinter.saveText(context, pdfKind, lines) != null
         val printer = HardwareFactory.getPrinterProvider(context, vendor)
         return try {
             if (!printer.init()) return false
@@ -191,6 +201,11 @@ object ReceiptPrinterManager {
         if (!ok) Log.e(TAG, "Receipt printer $host:$port unreachable")
         return ok
     }
+
+    /** The network printer didn't answer: with "save as PDF" on, the slip is kept as a PDF, marked, instead of lost. */
+    private fun pdfFallback(context: Context, kind: String, lines: List<String>, tag: String?): Boolean =
+        DeviceRepository.isPdfPrinter() &&
+            PdfPrinter.saveText(context, kind, listOf("!! 打印机连不上 !!", "!! PRINTER OFFLINE !!") + lines, tag) != null
 
     /** The customer receipt as text lines (32 columns, as the terminal printers print). */
     fun receiptLines(data: ReceiptData, now: Date = Date()): List<String> {
@@ -234,8 +249,9 @@ object ReceiptPrinterManager {
         val lines = receiptLines(data)
         networkPrint(lines)?.let { ok ->
             if (ok) Log.i(TAG, "Receipt printed on the network printer for ${data.refNum}")
-            return ok
+            return ok || pdfFallback(context, "receipt", lines, data.refNum)
         }
+        if (DeviceRepository.isPdfPrinter()) return PdfPrinter.saveText(context, "receipt", lines, data.refNum) != null
         val printer = HardwareFactory.getPrinterProvider(context, vendor)
         return try {
             if (!printer.init()) {

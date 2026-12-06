@@ -20,6 +20,12 @@ import com.goldsky.ssp.feature.retail.R
 import com.goldsky.ssp.payment.DeviceRepository
 import com.goldsky.ssp.payment.DineRepository
 import com.goldsky.ssp.payment.NetworkKitchenPrinter
+import com.goldsky.ssp.payment.PdfPrinter
+import com.goldsky.ssp.payment.uriOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.shadow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,6 +78,140 @@ fun ReceiptPrinterSettings() {
         }
     }
 }
+
+/**
+ * Settings > Receipt printer, "No printer: save as PDF" (PdfPrinter): with no network printer set, receipts,
+ * kitchen tickets and reports become PDF files here; a test page, and the saved ones to look at or share.
+ */
+@Composable
+fun PdfPrinterSettings() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { mutableStateOf(DeviceRepository.isPdfPrinter()) }
+    var files by remember { mutableStateOf(PdfPrinter.list(context)) }
+    var showList by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<java.io.File?>(null) }
+    val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.pdf_printer), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.pdf_printer_hint), style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = on, onCheckedChange = { on = it; DeviceRepository.persistPdfPrinter(it) })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val f = withContext(Dispatchers.IO) { PdfPrinter.save(context, "test", pdfTestLines(), NetworkKitchenPrinter.WIDTH) }
+                    files = PdfPrinter.list(context)
+                    preview = f
+                }
+            }) { Text(stringResource(R.string.pdf_test)) }
+            OutlinedButton(onClick = { files = PdfPrinter.list(context); showList = true }) {
+                Text(stringResource(R.string.pdf_saved, files.size))
+            }
+        }
+    }
+    if (showList) {
+        AlertDialog(
+            onDismissRequest = { showList = false },
+            title = { Text(stringResource(R.string.pdf_saved, files.size)) },
+            text = {
+                if (files.isEmpty()) Text(stringResource(R.string.pdf_none))
+                else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    items(files.size) { i ->
+                        val f = files[i]
+                        Row(Modifier.fillMaxWidth().clickable { preview = f.file }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(pdfKindLabel(f.kind), fontWeight = FontWeight.Bold, modifier = Modifier.width(110.dp))
+                            Text(java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(f.at)), modifier = Modifier.weight(1f))
+                            Text(f.file.name.substringAfter(f.kind, "").trim('-').substringBeforeLast('-').ifBlank { "" },
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Divider()
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showList = false }) { Text(stringResource(R.string.pdf_close)) } }
+        )
+    }
+    preview?.let { PdfPreviewDialog(it) { preview = null } }
+}
+
+@Composable
+private fun pdfKindLabel(kind: String): String = stringResource(when (kind) {
+    "receipt" -> R.string.pdf_kind_receipt
+    "kitchen" -> R.string.pdf_kind_kitchen
+    "report" -> R.string.pdf_kind_report
+    "bill" -> R.string.pdf_kind_bill
+    else -> R.string.pdf_kind_test
+})
+
+private fun pdfTestLines(): List<NetworkKitchenPrinter.Line> = listOf(
+    NetworkKitchenPrinter.Line(DeviceRepository.getStoreName(), big = true, bold = true, center = true),
+    NetworkKitchenPrinter.Line("PDF PRINTER TEST", bold = true, center = true),
+    NetworkKitchenPrinter.Line("PDF 打印测试", tall = true, center = true),
+    NetworkKitchenPrinter.Line(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()), center = true),
+    NetworkKitchenPrinter.Line("-".repeat(NetworkKitchenPrinter.WIDTH)),
+    NetworkKitchenPrinter.Line("2 x 红烧牛肉面 Braised Beef Noodle", tall = true, bold = true),
+    NetworkKitchenPrinter.Line("    + 中辣 Medium", tall = true),
+    NetworkKitchenPrinter.Line("1 x Coke", tall = true, bold = true),
+    NetworkKitchenPrinter.Line("-".repeat(NetworkKitchenPrinter.WIDTH))
+)
+
+/** The PDF drawn as a picture (PdfRenderer), the way the slip comes out; Share hands it to mail / Drive. */
+@Composable
+fun PdfPreviewDialog(file: java.io.File, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(null, file) {
+        value = withContext(Dispatchers.IO) { renderPdf(file) }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(16.dp).widthIn(min = 320.dp, max = 460.dp)) {
+                Box(
+                    Modifier.weight(1f, fill = false).heightIn(max = 620.dp).fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Color(0xFFE9EAEE), RoundedCornerShape(12.dp))
+                        .verticalScroll(rememberScrollState()).padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    val b = bitmap
+                    if (b == null) CircularProgressIndicator()
+                    else androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.fillMaxWidth().shadow(6.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(file.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        runCatching {
+                            val uri = PdfPrinter.uriOf(context, file)
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf")
+                                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }) { Text(stringResource(R.string.pdf_share)) }
+                    TextButton(onClick = onClose) { Text(stringResource(R.string.pdf_close)) }
+                }
+            }
+        }
+    }
+}
+
+/** Page 1 of [file] at three times its size, on white. */
+private fun renderPdf(file: java.io.File): android.graphics.Bitmap? = try {
+    android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+        android.graphics.pdf.PdfRenderer(fd).use { r ->
+            r.openPage(0).use { page ->
+                val scale = 3
+                val bmp = android.graphics.Bitmap.createBitmap(page.width * scale, page.height * scale, android.graphics.Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(android.graphics.Color.WHITE)
+                page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bmp
+            }
+        }
+    }
+} catch (e: Exception) { null }
 
 /** Settings > Kitchen printer: the kitchen's network printer, with a test print. */
 @Composable
