@@ -540,12 +540,16 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, actions
                 }
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.arke_items, o.itemCount), color = Color.Gray, fontSize = 12.sp)
-                if (o.tip_cents > 0) Text(" · " + stringResource(R.string.arke_tip, money(o.tip_cents)), color = Color.Gray, fontSize = 12.sp)
-                if (o.delivery_fee_cents > 0) Text(" · " + stringResource(R.string.arke_fee, money(o.delivery_fee_cents)), color = Color.Gray, fontSize = 12.sp)
-                Spacer(Modifier.weight(1f))
+                // One text that wraps, so the print button always keeps its width (a tip used to squeeze it to a letter a line).
+                val summary = listOfNotNull(
+                    stringResource(R.string.arke_items, o.itemCount),
+                    if (o.tip_cents > 0) stringResource(R.string.arke_tip, money(o.tip_cents)) else null,
+                    if (o.delivery_fee_cents > 0) stringResource(R.string.arke_fee, money(o.delivery_fee_cents)) else null
+                ).joinToString(" · ")
+                Text(summary, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 if (onReprint != null) TextButton(onClick = onReprint) {
-                    Icon(Icons.Default.Print, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.arke_reprint), fontSize = 12.sp)
+                    Icon(Icons.Default.Print, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.arke_reprint), fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
             Spacer(Modifier.height(6.dp))
