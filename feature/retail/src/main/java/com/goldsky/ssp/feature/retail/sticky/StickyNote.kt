@@ -55,6 +55,9 @@ object Sticky {
     val Mint = Color(0xFFBDF2CB)
     val Rose = Color(0xFFFFC2D1)
     val Ash = Color(0xFFE7E5E0)
+    /** Boards: the light desk, and cork (the kitchen's ticket board). */
+    val Desk = Color(0xFFEFEAE0)
+    val Cork = Color(0xFFB88A5C)
 
     val Ink = Color(0xFF2B2B2B)
     val InkSoft = Color(0xFF5B5B57)
@@ -312,6 +315,6 @@ private fun Modifier.overlapNext(d: Dp): Modifier = this.layout { m, c ->
 }
 
 /** The board the notes are stuck to: a light desk with a faint grain. */
-fun Modifier.noteBoard(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp)): Modifier =
-    this.clip(shape).background(Color(0xFFEFEAE0)).background(fibre)
+fun Modifier.noteBoard(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp), color: Color = Sticky.Desk): Modifier =
+    this.clip(shape).background(color).background(fibre)
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent, Color.Black.copy(alpha = 0.04f))))

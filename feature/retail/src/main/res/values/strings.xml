@@ -686,4 +686,5 @@
     <string name="retail_notes_refund_details">Details / refund</string>
     <string name="retail_method_qr">QR code</string>
     <string name="scan_qr_order">QR order</string>
+    <string name="kds_late_stamp">LATE</string>
 </resources>

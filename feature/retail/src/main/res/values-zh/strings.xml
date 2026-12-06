@@ -685,4 +685,5 @@
     <string name="retail_notes_refund_details">详情 / 退款</string>
     <string name="retail_method_qr">扫码</string>
     <string name="scan_qr_order">扫码点单</string>
+    <string name="kds_late_stamp">超时</string>
 </resources>
