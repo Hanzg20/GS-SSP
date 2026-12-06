@@ -1,8 +1,11 @@
 package com.goldsky.ssp.feature.retail.dine
 
+import com.goldsky.ssp.feature.retail.sticky.StickyNote
+import com.goldsky.ssp.feature.retail.sticky.noteBoard
 import com.goldsky.ssp.feature.retail.ui.breathingBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -534,6 +537,7 @@ fun CheckPayDialog(
  * the kitchen -- or reject with a reason the customer sees on their phone.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun ScanOrdersDialog(
     orders: List<DineRepository.ScanOrder>,
     busy: Boolean,
@@ -542,43 +546,64 @@ fun ScanOrdersDialog(
     onDismiss: () -> Unit
 ) {
     var rejecting by remember { mutableStateOf<DineRepository.ScanOrder?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.scan_dialog_title, orders.size)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                orders.forEach { o ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.scan_table, o.table_name) + (o.guest_name?.let { " · $it" } ?: ""), fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                                clock(o.created_at)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+    val S = com.goldsky.ssp.feature.retail.sticky.Sticky
+    // Notes already up when the board opens just hang; one that comes in while it is open is slapped on.
+    val ids = orders.map { it.id }.toSet()
+    var known by remember { mutableStateOf(ids) }
+    val arrived = ids - known
+    LaunchedEffect(ids) { kotlinx.coroutines.delay(1500); known = known + ids }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.88f).noteBoard(RoundedCornerShape(24.dp)).padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.scan_dialog_title, orders.size), fontWeight = FontWeight.Black, fontSize = 22.sp, color = S.Ink, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.retail_done), color = S.Ink, fontWeight = FontWeight.Bold) }
+            }
+            // The oldest first, as they were stuck up: the one waiting longest is the first to see.
+            FlowRow(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                orders.sortedBy { it.created_at ?: "" }.forEach { o ->
+                    StickyNote(S.Peach, o.id, Modifier.width(400.dp), pin = S.PinRed, slap = o.id in arrived, curl = !o.note.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(o.table_name, fontFamily = S.Hand, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = S.Ink)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.scan_qr_order), fontWeight = FontWeight.Bold, color = S.Ink)
+                                o.guest_name?.let { Text(it, color = S.InkSoft, fontSize = 13.sp, maxLines = 1) }
                             }
-                            o.items.forEach { l ->
-                                Row {
-                                    Text("${l.quantity} × ${l.name}" + (l.guest?.let { " · $it" } ?: ""), modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                                    Text(money(l.unit_price_cents * l.quantity))
-                                }
-                                if (l.options.isNotEmpty()) Text("+ " + l.options.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                                l.note?.let { Text("* $it", style = MaterialTheme.typography.bodySmall) }
+                            clock(o.created_at)?.let { Text(it, color = S.InkSoft, fontSize = 13.sp) }
+                        }
+                        Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(S.Ink.copy(alpha = 0.18f)))
+                        o.items.forEach { l ->
+                            Row {
+                                Text("${l.quantity} × ${l.name}" + (l.guest?.let { " · $it" } ?: ""), modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = S.Ink)
+                                Text(money(l.unit_price_cents * l.quantity), color = S.Ink)
                             }
-                            o.note?.let { Text(stringResource(R.string.scan_note, it), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) }
-                            Text(stringResource(R.string.scan_total, money(o.subtotal_cents + o.tax_cents)), fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { rejecting = o }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.scan_reject), color = MaterialTheme.colorScheme.error)
-                                }
-                                Button(onClick = { onAccept(o) }, enabled = !busy, modifier = Modifier.weight(1.5f)) {
-                                    Text(stringResource(R.string.scan_accept), fontWeight = FontWeight.Bold)
-                                }
+                            if (l.options.isNotEmpty()) Text("   + " + l.options.joinToString(", "), fontSize = 13.sp, color = S.InkSoft)
+                            l.note?.let { Text("   * $it", fontSize = 13.sp, color = S.Ink) }
+                        }
+                        o.note?.let {
+                            Text(stringResource(R.string.scan_note, it), fontWeight = FontWeight.Bold, color = S.Ink,
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).background(Color(0x66FFF176), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                        Text(stringResource(R.string.scan_total, money(o.subtotal_cents + o.tax_cents)), fontWeight = FontWeight.Bold, color = S.Ink, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { rejecting = o }, enabled = !busy, modifier = Modifier.weight(1f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, S.StampRed.copy(alpha = 0.6f))) {
+                                Text(stringResource(R.string.scan_reject), color = S.StampRed, maxLines = 1, softWrap = false)
+                            }
+                            Button(onClick = { onAccept(o) }, enabled = !busy, modifier = Modifier.weight(1.5f),
+                                colors = ButtonDefaults.buttonColors(containerColor = S.Ink, contentColor = Color.White)) {
+                                Text(stringResource(R.string.scan_accept), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.retail_done)) } }
-    )
+        }
+    }
     rejecting?.let { o ->
         val reasons = listOf(R.string.scan_reason_wrong_table, R.string.scan_reason_sold_out, R.string.scan_reason_ask_staff).map { stringResource(it) }
         AlertDialog(
