@@ -1,15 +1,25 @@
 package com.goldsky.ssp.feature.retail.screens
 
 import android.content.Context
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +84,22 @@ object Kds {
 
     fun ageMs(t: Ticket, skew: Long, localNow: Long): Long =
         t.created_at?.let { DayReportRepository.parseIsoMillis(it) }?.let { localNow - skew - it } ?: 0L
+
+    /** A server time as this terminal's "19:23" (clock skew taken out); null = none. */
+    fun localTime(iso: String?, skew: Long): String? =
+        iso?.let { DayReportRepository.parseIsoMillis(it) }?.let {
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(it + skew))
+        }
+
+    /** "All day": how many of each dish the open tickets still need, most first (same name + options = same dish; struck lines are made). */
+    fun allDay(open: List<Ticket>, struck: Map<String, Set<Int>> = emptyMap()): List<Pair<String, Int>> =
+        open.flatMap { t -> t.lines.filterIndexed { i, _ -> i !in struck[t.id].orEmpty() } }
+            .groupBy { (listOf(it.name) + it.options).joinToString(" + ") }
+            .map { (k, v) -> k to v.sumOf { it.quantity } }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+
+    /** Allergy notes are shown in red (Arke / Scan write them as "ALLERGY: ..."). */
+    fun isAllergy(note: String): Boolean = note.trimStart().startsWith("ALLERGY", ignoreCase = true) || note.contains("过敏")
 }
 
 class KitchenViewModel : ViewModel() {
@@ -85,6 +111,8 @@ class KitchenViewModel : ViewModel() {
     /** An online order the kitchen finished but that couldn't be marked ready: the counter has to (its code). */
     var onlineNotReady by mutableStateOf<String?>(null)
     var skew = 0L; private set
+    /** Lines a cook struck through, per ticket: this screen only, gone with the ticket. */
+    val struck = mutableStateMapOf<String, Set<Int>>()
     private var seen: Set<String>? = null
     /** Bumped here, not yet confirmed by the server: kept off the line meanwhile. */
     private val pending = mutableSetOf<String>()
@@ -111,7 +139,13 @@ class KitchenViewModel : ViewModel() {
         seen = b.open.map { it.id }.toSet()
         open = list
         done = b.done
+        struck.keys.retainAll(list.map { it.id }.toSet())
         loaded = true
+    }
+
+    fun toggleLine(id: String, i: Int) {
+        val cur = struck[id].orEmpty()
+        struck[id] = if (i in cur) cur - i else cur + i
     }
 
     fun bump(t: Ticket) = set(t, true)
@@ -148,14 +182,17 @@ class KitchenViewModel : ViewModel() {
     }
 }
 
-private val KdsBackground = Color(0xFF0F141C)
-private val KdsCard = Color(0xFF1B2330)
+private val KdsBackground = Color(0xFF0B1017)
+private val KdsPanel = Color(0xFF121A24)
+private val KdsCard = Color(0xFF18212D)
+private val KdsLine = Color(0xFF243041)
 private val KdsText = Color(0xFFF2F4F7)
-private val KdsMuted = Color(0xFF9AA4B2)
-private val KdsGreen = Color(0xFF1E7F4F)
-private val KdsAmber = Color(0xFFC98A00)
-private val KdsRed = Color(0xFFC62828)
+private val KdsMuted = Color(0xFF8D99A8)
+private val KdsGreen = Color(0xFF22A06B)
+private val KdsAmber = Color(0xFFE5A50A)
+private val KdsRed = Color(0xFFE5484D)
 private val KdsSky = Color(0xFF3FA9F5)
+private val KdsGold = Color(0xFFD4A62A)
 
 private fun levelColor(l: Kds.Level) = when (l) {
     Kds.Level.FRESH -> KdsGreen
@@ -166,9 +203,11 @@ private fun levelColor(l: Kds.Level) = when (l) {
 /**
  * The kitchen display: open tickets oldest first, each with its age (green, amber
  * after 5 min, red after 10), DONE takes it off the line; Recall brings back one of
- * the last done. Dark and big, to read from the pass. [onExit] leaves the mode
- * (the caller asks for a manager first).
+ * the last done; "All day" counts every dish still to make. A cook can tap a line to
+ * strike it (this screen only). Dark and big, to read from the pass. [onExit] leaves
+ * the mode (the caller asks for a manager first).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KitchenDisplayScreen(onExit: () -> Unit) {
     val context = LocalContext.current
@@ -177,86 +216,110 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     var showRecall by remember { mutableStateOf(false) }
+    var showAllDay by remember { mutableStateOf(false) }
+    val levels = vm.open.map { Kds.level(Kds.ageMs(it, vm.skew, now)) }
+    val waiting = levels.count { it == Kds.Level.AMBER }
+    val late = levels.count { it == Kds.Level.LATE }
 
     Column(Modifier.fillMaxSize().background(KdsBackground)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().background(KdsPanel).padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.kds_title), color = KdsText, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(16.dp))
-            Text(stringResource(R.string.kds_open_count, vm.open.size), color = KdsMuted, fontSize = 18.sp)
+            Box(Modifier.size(12.dp).clip(CircleShape).background(if (vm.offline) KdsRed else KdsGreen))
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(R.string.kds_title), color = KdsText, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.width(18.dp))
+            KdsCountPill(stringResource(R.string.kds_open_count, vm.open.size), KdsText, KdsLine)
+            if (waiting > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_waiting_count, waiting), Color.Black, KdsAmber) }
+            if (late > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_late_count, late), Color.White, KdsRed) }
             if (vm.offline) {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(14.dp))
                 Icon(Icons.Default.WifiOff, null, tint = KdsRed)
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.kds_offline), color = KdsRed, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.kds_offline), color = KdsRed, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Spacer(Modifier.weight(1f))
-            Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)), color = KdsText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(16.dp))
-            OutlinedButton(
-                onClick = { showRecall = true }, enabled = vm.done.isNotEmpty(),
-                border = BorderStroke(1.dp, KdsMuted),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = KdsText, disabledContentColor = KdsMuted.copy(alpha = 0.5f))
-            ) {
-                Icon(Icons.Default.History, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.kds_recall), fontSize = 16.sp)
-            }
+            KdsHeaderButton(Icons.Default.FormatListNumbered, stringResource(R.string.kds_all_day), selected = showAllDay) { showAllDay = !showAllDay }
             Spacer(Modifier.width(8.dp))
+            KdsHeaderButton(Icons.Default.History, stringResource(R.string.kds_recall), enabled = vm.done.isNotEmpty()) { showRecall = true }
+            Spacer(Modifier.width(18.dp))
+            Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)), color = KdsText, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.width(6.dp))
             IconButton(onClick = onExit) { Icon(Icons.Default.ExitToApp, stringResource(R.string.kds_exit), tint = KdsMuted) }
         }
 
-        if (!vm.loaded) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (vm.offline) Text(stringResource(R.string.kds_offline), color = KdsRed, fontSize = 22.sp)
-                else CircularProgressIndicator(color = KdsSky)
-            }
-        } else if (vm.open.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.kds_empty), color = KdsMuted, fontSize = 24.sp)
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 260.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(vm.open, key = { it.id }) { t ->
-                    KdsTicketCard(t, Kds.ageMs(t, vm.skew, now), onDone = { vm.bump(t) })
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (!vm.loaded) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (vm.offline) Text(stringResource(R.string.kds_offline), color = KdsRed, fontSize = 22.sp)
+                        else CircularProgressIndicator(color = KdsSky)
+                    }
+                } else if (vm.open.isEmpty()) {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(Icons.Default.CheckCircle, null, tint = KdsGreen.copy(alpha = 0.8f), modifier = Modifier.size(88.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Text(stringResource(R.string.kds_empty_title), color = KdsText, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                        Spacer(Modifier.height(6.dp))
+                        Text(stringResource(R.string.kds_empty), color = KdsMuted, fontSize = 18.sp)
+                    }
+                } else {
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Adaptive(minSize = 280.dp),
+                        contentPadding = PaddingValues(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalItemSpacing = 14.dp,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        staggeredItems(vm.open, key = { it.id }) { t ->
+                            KdsTicketCard(t, Kds.ageMs(t, vm.skew, now), vm.skew, vm.struck[t.id].orEmpty(),
+                                onLine = { i -> vm.toggleLine(t.id, i) }, onDone = { vm.bump(t) })
+                        }
+                    }
                 }
             }
+            if (showAllDay) KdsAllDayPanel(Kds.allDay(vm.open, vm.struck))
         }
     }
 
     if (showRecall) {
         Dialog(onDismissRequest = { showRecall = false }) {
-            Surface(shape = RoundedCornerShape(16.dp), color = KdsCard) {
-                Column(Modifier.padding(20.dp).widthIn(min = 360.dp)) {
-                    Text(stringResource(R.string.kds_recall_title), color = KdsText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Surface(shape = RoundedCornerShape(18.dp), color = KdsCard) {
+                Column(Modifier.padding(20.dp).widthIn(min = 380.dp)) {
+                    Text(stringResource(R.string.kds_recall_title), color = KdsText, fontSize = 22.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(12.dp))
-                    LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(vm.done, key = { it.id }) { t ->
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(KdsBackground)
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(KdsBackground)
                                     .clickable { vm.recall(t); showRecall = false }.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                KdsKindIcon(t, 40.dp)
+                                Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(ticketTitle(t), color = KdsText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(ticketTitle(t), color = KdsText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        Kds.localTime(t.done_at, vm.skew)?.let {
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(stringResource(R.string.kds_done_at, it), color = KdsMuted, fontSize = 14.sp)
+                                        }
+                                    }
                                     Text(t.lines.joinToString(", ") { "${it.quantity}× ${it.name}" }, color = KdsMuted, fontSize = 14.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                Spacer(Modifier.width(10.dp))
+                                Icon(Icons.Default.Undo, null, tint = KdsSky)
+                                Spacer(Modifier.width(4.dp))
                                 Text(stringResource(R.string.kds_recall), color = KdsSky, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                     TextButton(onClick = { showRecall = false }, modifier = Modifier.align(Alignment.End)) {
-                        Text(stringResource(R.string.kds_close), color = KdsText)
+                        Text(stringResource(R.string.kds_close), color = KdsText, fontSize = 16.sp)
                     }
                 }
             }
@@ -282,11 +345,53 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
     }
 }
 
-/** "#012", "T5", "A12", "UBER EATS 39F42". */
+@Composable
+private fun KdsCountPill(text: String, fg: Color, bg: Color) {
+    Surface(color = bg, shape = RoundedCornerShape(50)) {
+        Text(text, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun KdsHeaderButton(icon: ImageVector, label: String, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
+    val fg = when { !enabled -> KdsMuted.copy(alpha = 0.45f); selected -> Color.Black; else -> KdsText }
+    Surface(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(50),
+        color = if (selected) KdsSky else Color.Transparent,
+        border = BorderStroke(1.dp, if (selected) KdsSky else KdsLine)
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Every dish still to make, most first: what to fire in one go. */
+@Composable
+private fun KdsAllDayPanel(rows: List<Pair<String, Int>>) {
+    Column(Modifier.width(300.dp).fillMaxHeight().background(KdsPanel).padding(16.dp)) {
+        Text(stringResource(R.string.kds_all_day), color = KdsText, fontSize = 22.sp, fontWeight = FontWeight.Black)
+        Spacer(Modifier.height(10.dp))
+        if (rows.isEmpty()) Text(stringResource(R.string.kds_all_day_empty), color = KdsMuted, fontSize = 16.sp)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(rows, key = { it.first }) { (name, qty) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("$qty", color = KdsSky, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(48.dp))
+                    Text(name, color = KdsText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KdsLine))
+            }
+        }
+    }
+}
+
+/** "#012", "T5", "A12", "39F42" (the kind is its icon, the platform its own badge). */
 @Composable
 private fun ticketTitle(t: Ticket): String = when (t.kind) {
-    "TABLE" -> stringResource(R.string.kds_table, t.table_name ?: "?")
-    "ONLINE" -> listOfNotNull(t.platform, t.online_code).joinToString(" ")
+    "TABLE" -> t.table_name ?: "?"   // the table icon says it is a table
+    "ONLINE" -> t.online_code ?: (t.platform ?: "?")
     else -> "#%03d".format(t.number ?: 0)
 }
 
@@ -300,52 +405,133 @@ private fun ticketSubtitle(t: Ticket): String = when (t.kind) {
         stringResource(if (t.delivery) R.string.kds_delivery else R.string.kds_pickup),
         t.customer
     ).joinToString(" · ")
-    else -> stringResource(if (t.takeout) R.string.kds_takeout else R.string.kds_dine_in)
+    else -> listOfNotNull(stringResource(if (t.takeout) R.string.kds_takeout else R.string.kds_dine_in), t.staff_name).joinToString(" · ")
 }
 
 @Composable
-private fun KdsTicketCard(t: Ticket, ageMs: Long, onDone: () -> Unit) {
-    val color = levelColor(Kds.level(ageMs))
-    Surface(shape = RoundedCornerShape(14.dp), color = KdsCard, border = BorderStroke(2.dp, color)) {
-        Column(Modifier.heightIn(min = 220.dp, max = 520.dp)) {
-            Row(Modifier.fillMaxWidth().background(color).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun KdsKindIcon(t: Ticket, size: androidx.compose.ui.unit.Dp) {
+    val (icon, tint) = when {
+        t.kind == "TABLE" -> Icons.Default.TableRestaurant to KdsGold
+        t.kind == "ONLINE" && t.delivery -> Icons.Default.DeliveryDining to Color(0xFFB794F6)
+        t.kind == "ONLINE" -> Icons.Default.ShoppingBag to KdsSky
+        t.takeout -> Icons.Default.TakeoutDining to KdsSky
+        else -> Icons.Default.Restaurant to KdsGold
+    }
+    Box(Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.58f))
+    }
+}
+
+@Composable
+private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, onLine: (Int) -> Unit, onDone: () -> Unit) {
+    val level = Kds.level(ageMs)
+    val color = levelColor(level)
+    // A late ticket's border breathes, so it is seen from across the kitchen.
+    val pulse = if (level == Kds.Level.LATE) {
+        val tr = rememberInfiniteTransition(label = "late")
+        tr.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "late").value
+    } else 1f
+    val isNew = ageMs < 45_000
+    Surface(shape = RoundedCornerShape(16.dp), color = KdsCard, border = BorderStroke(if (level == Kds.Level.FRESH) 1.dp else 3.dp,
+        if (level == Kds.Level.FRESH) KdsLine else color.copy(alpha = pulse))) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(6.dp).background(color))
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                KdsKindIcon(t, 44.dp)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(ticketTitle(t), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val sub = ticketSubtitle(t)
-                    if (sub.isNotBlank()) Text(sub, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ticketTitle(t), color = KdsText, fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isNew) { KdsTag(stringResource(R.string.kds_new), Color.Black, KdsSky); Spacer(Modifier.width(6.dp)) }
+                        if (t.isUber) { KdsTag("Uber Eats", Color.White, Color.Black, BorderStroke(1.dp, Color(0xFF06C167))); Spacer(Modifier.width(6.dp)) }
+                        else if (t.kind == "ONLINE" && t.platform != null) { KdsTag(t.platform ?: "", Color.White, KdsLine); Spacer(Modifier.width(6.dp)) }
+                        val sub = ticketSubtitle(t)
+                        if (sub.isNotBlank()) Text(sub, color = KdsMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Text(Kds.clock(ageMs), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Surface(color = color, shape = RoundedCornerShape(10.dp)) {
+                        Text(Kds.clock(ageMs), color = if (level == Kds.Level.AMBER) Color.Black else Color.White, fontSize = 22.sp,
+                            fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                    Kds.localTime(t.created_at, skew)?.let { Text(it, color = KdsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp)) }
+                }
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                t.scheduled_for?.let {
+            t.scheduled_for?.let {
+                Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(KdsAmber.copy(alpha = 0.15f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Schedule, null, tint = KdsAmber, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.kds_scheduled, it), color = KdsAmber, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
                 }
-                t.lines.forEach { line ->
-                    Row {
-                        Text("${line.quantity}", color = KdsSky, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(36.dp))
-                        Column {
-                            Text(line.name, color = KdsText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            line.options.forEach { Text("+ $it", color = KdsMuted, fontSize = 16.sp) }
-                            line.note?.let { Text("* $it", color = KdsAmber, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            }
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(KdsLine))
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                t.lines.forEachIndexed { i, line ->
+                    val off = i in struck
+                    val a = if (off) 0.38f else 1f
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onLine(i) }.padding(horizontal = 6.dp, vertical = 6.dp)) {
+                        Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(if (line.quantity > 1) KdsSky.copy(alpha = a) else KdsLine),
+                            contentAlignment = Alignment.Center) {
+                            if (off) Icon(Icons.Default.Check, null, tint = KdsGreen, modifier = Modifier.size(22.dp))
+                            else Text("${line.quantity}", color = if (line.quantity > 1) Color.Black else KdsText, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(line.name, color = KdsText.copy(alpha = a), fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                                textDecoration = if (off) TextDecoration.LineThrough else null)
+                            line.options.forEach { Text("+ $it", color = KdsMuted.copy(alpha = a), fontSize = 16.sp) }
+                            line.note?.let { KdsNote(it, a) }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
                 t.note?.takeIf { it.isNotBlank() }?.let {
-                    Surface(color = Color(0x33C98A00), shape = RoundedCornerShape(8.dp)) {
-                        Text(it, color = KdsAmber, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp).fillMaxWidth())
+                    val allergy = Kds.isAllergy(it)
+                    Surface(color = (if (allergy) KdsRed else KdsAmber).copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.padding(6.dp).fillMaxWidth()) {
+                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (allergy) Icons.Default.Warning else Icons.Default.StickyNote2, null, tint = if (allergy) KdsRed else KdsAmber, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(it, color = if (allergy) KdsRed else KdsAmber, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            val allStruck = t.lines.isNotEmpty() && struck.size >= t.lines.size
             Button(
                 onClick = onDone,
                 colors = ButtonDefaults.buttonColors(containerColor = KdsGreen, contentColor = Color.White),
-                shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp),
-                modifier = Modifier.fillMaxWidth().height(60.dp)
-            ) { Text(stringResource(R.string.kds_done), fontSize = 22.sp, fontWeight = FontWeight.Black) }
+                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+                modifier = Modifier.fillMaxWidth().height(64.dp)
+            ) {
+                Icon(Icons.Default.Check, null, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.kds_done), fontSize = 22.sp, fontWeight = FontWeight.Black)
+                if (struck.isNotEmpty() && !allStruck) {
+                    Spacer(Modifier.width(10.dp))
+                    Text("${struck.size}/${t.lines.size}", fontSize = 16.sp, color = KdsMuted)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun KdsTag(text: String, fg: Color, bg: Color, border: BorderStroke? = null) {
+    Surface(color = bg, shape = RoundedCornerShape(6.dp), border = border) {
+        Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    }
+}
+
+@Composable
+private fun KdsNote(note: String, alpha: Float) {
+    if (Kds.isAllergy(note)) Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Warning, null, tint = KdsRed.copy(alpha = alpha), modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(note, color = KdsRed.copy(alpha = alpha), fontSize = 17.sp, fontWeight = FontWeight.Black)
+    } else Text("* $note", color = KdsAmber.copy(alpha = alpha), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**

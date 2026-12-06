@@ -77,4 +77,28 @@ class KitchenDisplayTest {
         assertEquals(true, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(false, null)))
         assertEquals(true, repo.readyNeedsStaff(com.goldsky.ssp.payment.ArkeOrderRepository.Result(false, "order_new")))
     }
+
+    @Test fun allDayCountsEachDishAcrossTickets() {
+        val open = listOf(
+            Ticket("a", lines = listOf(KitchenRepository.Line("Rice", 2), KitchenRepository.Line("Noodle", 1, listOf("Spicy")))),
+            Ticket("b", lines = listOf(KitchenRepository.Line("Rice", 1), KitchenRepository.Line("Noodle", 1)))
+        )
+        assertEquals(listOf("Rice" to 3, "Noodle" to 1, "Noodle + Spicy" to 1), Kds.allDay(open))
+        assertTrue(Kds.allDay(emptyList()).isEmpty())
+        assertEquals(listOf("Noodle" to 1, "Noodle + Spicy" to 1, "Rice" to 1), Kds.allDay(open, mapOf("a" to setOf(0))))
+    }
+
+    @Test fun allergyNotesStandOut() {
+        assertTrue(Kds.isAllergy("ALLERGY: peanuts"))
+        assertTrue(Kds.isAllergy("花生过敏"))
+        assertEquals(false, Kds.isAllergy("no onion"))
+    }
+
+    @Test fun localTimeTakesTheSkewOut() {
+        assertNull(Kds.localTime(null, 0))
+        val iso = "2026-12-05T19:23:00.000000-05:00"
+        val ms = com.goldsky.ssp.payment.DayReportRepository.parseIsoMillis(iso)!!
+        val expect = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(ms + 120_000))
+        assertEquals(expect, Kds.localTime(iso, 120_000))
+    }
 }

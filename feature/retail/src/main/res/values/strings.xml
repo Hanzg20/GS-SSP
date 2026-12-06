@@ -656,5 +656,12 @@
     <string name="kds_use_this_terminal">Make this terminal the kitchen display</string>
     <string name="kds_exit_action">leave the kitchen display</string>
     <string name="kds_online_not_ready">%1$s is done, but the online order could not be marked ready - press Ready at the counter</string>
+    <string name="kds_waiting_count">%1$d waiting 5+ min</string>
+    <string name="kds_late_count">%1$d late</string>
+    <string name="kds_all_day">All day</string>
+    <string name="kds_all_day_empty">Nothing to make.</string>
+    <string name="kds_empty_title">All caught up</string>
+    <string name="kds_new">NEW</string>
+    <string name="kds_done_at">done %1$s</string>
     <string name="kds_ready_bar">Ready:</string>
 </resources>

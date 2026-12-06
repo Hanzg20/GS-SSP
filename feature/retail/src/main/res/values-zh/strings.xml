@@ -655,5 +655,12 @@
     <string name="kds_use_this_terminal">把这台设为厨房屏</string>
     <string name="kds_exit_action">退出厨房屏</string>
     <string name="kds_online_not_ready">%1$s 做好了，但线上单没标成出餐——请在柜台点出餐</string>
+    <string name="kds_waiting_count">%1$d 张超 5 分钟</string>
+    <string name="kds_late_count">%1$d 张超时</string>
+    <string name="kds_all_day">菜品汇总</string>
+    <string name="kds_all_day_empty">没有要做的菜。</string>
+    <string name="kds_empty_title">全部出完了</string>
+    <string name="kds_new">新</string>
+    <string name="kds_done_at">%1$s 出餐</string>
     <string name="kds_ready_bar">出餐了：</string>
 </resources>
