@@ -92,6 +92,9 @@ app/ourea      -- Desktop POS, first real build 2026-08-27 (see `docs/system_arc
                   reports; double size / height / bold kept) on an 80 mm page in the app's `files/prints`; on when no network printer
                   is set (Ourea defaults it on) and as the fallback when the network printer doesn't answer ("PRINTER OFFLINE" on top).
                   Settings > Receipt printer: switch, test page, Saved PDFs (preview + share via `PdfFileProvider`).
+                  Sticky notes (2026-12-05, owner): online orders, sales history (one pile a day) and QR orders waiting are paper
+                  notes (`feature/retail/sticky/StickyNote.kt`: paper colour = kind, pin = stage, stamps / tape / folded corner;
+                  new ones slapped on a little crooked, like a hand). Iris keeps its lists; the KDS stays glass.
                   Barcode scanners (2026-12-05): USB / BT keyboard-mode scanners via `ScanWedge` in Ourea's `dispatchKeyEvent`
                   (`OureaScanner.sink`: checkout adds, Products opens stock).
                   Pay at the table (2026-10-28): the same page's Bill shows the check and takes the card on Nuvei Simply
