@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.goldsky.ssp.feature.retail.sticky.notePile
+import com.goldsky.ssp.feature.retail.sticky.noteBoard
 import androidx.compose.ui.window.Dialog
 import com.goldsky.ssp.db.OrderEntity
 import com.goldsky.ssp.feature.retail.ui.ManagerApprovalDialog
@@ -43,7 +46,8 @@ private val timeFmt = SimpleDateFormat("MMM d, HH:mm", Locale.US)
 private fun methodLabel(m: String) = when (m) {
     "CASH" -> stringResource(R.string.retail_method_cash); "CREDIT_CARD" -> stringResource(R.string.retail_method_card)
     "DEBIT_CARD" -> stringResource(R.string.retail_method_debit); "VIP_CARD" -> stringResource(R.string.retail_method_vip)
-    com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD -> stringResource(R.string.retail_method_online); else -> m
+    com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD -> stringResource(R.string.retail_method_online)
+    "QR_CODE" -> stringResource(R.string.retail_method_qr); else -> m
 }
 
 /** Whole-sale refund is offered for paid card, cash, member card and Ourea Scan online payments with nothing refunded yet. */
@@ -71,7 +75,9 @@ fun TransactionHistoryScreen(
     // Callback to open Day Report screen (managers only)
     onOpenDayReport: (() -> Unit)? = null,
     // Changes after a refund so the list reloads with the new status.
-    reloadKey: Int = 0
+    reloadKey: Int = 0,
+    // Ourea: the sales as sticky notes, one pile a day (owner 2026-12-05); Iris keeps its list.
+    notes: Boolean = false
 ) {
     val context = LocalContext.current
     var transactions by remember { mutableStateOf(emptyList<OrderEntity>()) }
@@ -153,6 +159,8 @@ fun TransactionHistoryScreen(
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 EmptyState(EmptyArt.RECEIPT, stringResource(R.string.retail_no_sales_yet))
             }
+        } else if (notes) {
+            SalesNotes(transactions, Modifier.weight(1f), onOpen = { selected = it })
         } else {
             LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 items(transactions, key = { it.ecrRefNum }) { tx ->
@@ -347,3 +355,133 @@ private fun SaleDetailDialog(
     }
 }
 
+
+
+// ---- Sales as sticky notes (Ourea) ----
+
+/** A sale's paper: cash lemon, card sky, member card rose, online peach; refunded / voided greyed. */
+private fun salePaper(o: OrderEntity): Color = when {
+    o.status == "REFUNDED" || o.status == "VOIDED" -> com.goldsky.ssp.feature.retail.sticky.Sticky.Ash
+    o.paymentMethod == "CASH" -> com.goldsky.ssp.feature.retail.sticky.Sticky.Lemon
+    o.paymentMethod == "VIP_CARD" -> com.goldsky.ssp.feature.retail.sticky.Sticky.Rose
+    o.paymentMethod == com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD -> com.goldsky.ssp.feature.retail.sticky.Sticky.Peach
+    else -> com.goldsky.ssp.feature.retail.sticky.Sticky.Sky
+}
+
+/** Start of [ms]'s day, local time: the pile it goes on. */
+internal fun dayOf(ms: Long): Long = java.util.Calendar.getInstance().apply {
+    timeInMillis = ms; set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+/**
+ * The sales, newest first, as one pile of notes a day ("Today · 12 · $345.20" written over it). A tap
+ * lifts a note out and opens it (what was bought, the totals); Refund / details goes on to the sale's own
+ * dialog, which does the refunds as before.
+ */
+@Composable
+private fun SalesNotes(sales: List<OrderEntity>, modifier: Modifier, onOpen: (OrderEntity) -> Unit) {
+    var open by remember { mutableStateOf<String?>(null) }
+    val today = dayOf(System.currentTimeMillis())
+    val days = remember(sales) { sales.groupBy { dayOf(it.createdAt) }.toSortedMap(compareByDescending { it }) }
+    val S = com.goldsky.ssp.feature.retail.sticky.Sticky
+    LazyColumn(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).noteBoard()
+            // A note is a note's width, not the screen's: the piles stand in the middle of the board.
+            .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 40.dp)
+    ) {
+        days.forEach { (day, list) ->
+            item(key = "day-$day") {
+                val label = when (day) {
+                    today -> stringResource(R.string.retail_notes_today)
+                    dayOf(today - 3_600_000L) -> stringResource(R.string.retail_notes_yesterday)
+                    else -> SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(day))
+                }
+                val paid = list.filter { it.status == "PAID" }
+                Row(Modifier.padding(top = 18.dp, bottom = 4.dp, start = 4.dp), verticalAlignment = Alignment.Bottom) {
+                    Text(label, fontFamily = S.Hand, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = S.Ink)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.retail_notes_day_sum, paid.size, money(paid.sumOf { it.amountCents - it.refundedCents })),
+                        color = S.InkSoft, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 5.dp))
+                }
+            }
+            run {
+                notePile(
+                    list, key = { it.ecrRefNum }, paper = { salePaper(it) }, open = open,
+                    onToggle = { id -> open = if (open == id) null else id },
+                    mark = { o -> saleStamp(o)?.let { (label, color) ->
+                        com.goldsky.ssp.feature.retail.sticky.Stamp(label, color, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 30.dp)) } },
+                    header = { o, _ -> SaleNoteTop(o) },
+                    body = { o -> SaleNoteBody(o, onDetails = { onOpen(o) }) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun saleStamp(o: OrderEntity): Pair<String, Color>? = when {
+    o.status == "REFUNDED" -> stringResource(R.string.retail_notes_stamp_refunded) to com.goldsky.ssp.feature.retail.sticky.Sticky.StampRed
+    o.status == "VOIDED" -> stringResource(R.string.retail_notes_stamp_voided) to Color(0xFF616161)
+    o.status == "PAID" && o.refundedCents > 0 -> stringResource(R.string.retail_part_refunded) to Color(0xFFE65100)
+    o.status == "PENDING" -> stringResource(R.string.retail_notes_stamp_pending) to Color(0xFFE65100)
+    o.status != "PAID" -> o.status to com.goldsky.ssp.feature.retail.sticky.Sticky.StampRed
+    else -> null
+}
+
+@Composable
+private fun SaleNoteTop(o: OrderEntity) {
+    val S = com.goldsky.ssp.feature.retail.sticky.Sticky
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(when (o.paymentMethod) {
+            "CASH" -> Icons.Default.Payments
+            com.goldsky.ssp.payment.OnlinePaymentRepository.METHOD -> Icons.Default.QrCode
+            "VIP_CARD" -> Icons.Default.CardMembership
+            else -> Icons.Default.CreditCard
+        }, null, tint = S.Ink.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(money(o.amountCents), fontFamily = S.Hand, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = S.Ink)
+        Spacer(Modifier.width(12.dp))
+        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(o.createdAt)) + " · " + methodLabel(o.paymentMethod),
+            color = S.InkSoft, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1)
+        Spacer(Modifier.width(110.dp))   // the stamp's place
+    }
+}
+
+/** An opened sale: what was bought (from the cloud), the totals, and the way on to refunds. */
+@Composable
+private fun SaleNoteBody(o: OrderEntity, onDetails: () -> Unit) {
+    val S = com.goldsky.ssp.feature.retail.sticky.Sticky
+    var items by remember { mutableStateOf<List<TransactionItem>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(o.ecrRefNum) { val r = TransactionRepository.fetchItems(o.ecrRefNum); items = r; failed = r == null }
+    when {
+        items == null && !failed -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = S.Ink)
+        failed -> Text(stringResource(R.string.retail_items_unavailable_offline), color = S.InkSoft, fontSize = 13.sp)
+        items!!.isEmpty() -> Text(stringResource(R.string.retail_no_item_detail_for_this), color = S.InkSoft, fontSize = 13.sp)
+        else -> items!!.forEach { i ->
+            Row {
+                Text("${i.quantity} × ${i.name}", Modifier.weight(1f), color = S.Ink, fontWeight = FontWeight.SemiBold)
+                if (i.refunded_qty > 0) Text(stringResource(R.string.retail_back_qty, i.refunded_qty) + "  ", color = Color(0xFFE65100), fontSize = 13.sp)
+                Text(money(i.line_total_cents), color = S.Ink)
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    val line: @Composable (String, String, Boolean) -> Unit = { k, v, bold ->
+        Row { Text(k, Modifier.weight(1f), color = if (bold) S.Ink else S.InkSoft, fontWeight = if (bold) FontWeight.Bold else null)
+              Text(v, color = S.Ink, fontWeight = if (bold) FontWeight.Bold else null) }
+    }
+    line(stringResource(R.string.retail_subtotal), money(o.subtotalCents), false)
+    line(stringResource(R.string.retail_tax), money(o.taxCents), false)
+    if (o.tipCents > 0) line(stringResource(R.string.retail_tip), money(o.tipCents), false)
+    line(stringResource(R.string.retail_total), money(o.amountCents), true)
+    if (o.refundedCents > 0) line(stringResource(R.string.retail_refunded_so_far), "-" + money(o.refundedCents), false)
+    Text(o.ecrRefNum, color = S.InkSoft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(onClick = onDetails, border = androidx.compose.foundation.BorderStroke(1.dp, S.Ink.copy(alpha = 0.5f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = S.Ink)) {
+        Text(stringResource(if (refundable(o) || partlyRefundable(o)) R.string.retail_notes_refund_details else R.string.retail_notes_details), fontWeight = FontWeight.Bold)
+    }
+}

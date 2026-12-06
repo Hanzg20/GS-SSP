@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -126,10 +127,13 @@ private fun DrawScope.liftShadow(height: Float, strength: Float) {
     val a = 0.20f * strength
     // A faint shadow all round, then the two corner shadows, pushed out and down.
     drawRect(Color.Black.copy(alpha = 0.05f * strength), topLeft = Offset(1f, 2f + height * 0.2f), size = Size(w - 2f, h))
-    listOf(0.16f to -5f, 0.84f to 5f).forEach { (fx, deg) ->
-        val c = Offset(w * fx, h - 6f + height)
+    // Corner shadows are a corner's size, not the note's: a wide strip keeps them under its corners.
+    val r = minOf(w * 0.34f, 110.dp.toPx())
+    val inset = minOf(w * 0.16f, r * 0.47f)
+    listOf(inset to -5f, (w - inset) to 5f).forEach { (cx, deg) ->
+        val c = Offset(cx, h - 6f + height)
         withTransform({ rotate(deg, c); scale(1f, 0.22f, c) }) {
-            drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = a), Color.Transparent), c, w * 0.34f), w * 0.34f, c)
+            drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = a), Color.Transparent), c, r), r, c)
         }
     }
 }
@@ -263,27 +267,48 @@ fun <T> NotePile(
     body: @Composable ColumnScope.(T) -> Unit
 ) {
     var open by remember { mutableStateOf<String?>(null) }
-    androidx.compose.foundation.lazy.LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy((-14).dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-        items(items.size, key = { key(items[it]) }) { i ->
-            val item = items[i]
-            val id = key(item)
-            val isOpen = open == id
-            Box {
-                StickyNote(paper(item), id, lifted = isOpen, compactLay = true, onClick = { open = if (isOpen) null else id },
-                    modifier = Modifier.padding(bottom = if (isOpen) 14.dp else 0.dp)) {
-                    header(item, isOpen)
-                    if (isOpen) {
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(Sticky.Ink.copy(alpha = 0.15f)))
-                        Spacer(Modifier.height(8.dp))
-                        body(item)
-                    }
+    androidx.compose.foundation.lazy.LazyColumn(modifier, contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)) {
+        notePile(items, key, paper, open, { id -> open = if (open == id) null else id }, mark, header, body)
+    }
+}
+
+/** [NotePile] as part of a longer list (several piles, with their own headings): [open] is the opened note's key. */
+fun <T> androidx.compose.foundation.lazy.LazyListScope.notePile(
+    items: List<T>,
+    key: (T) -> String,
+    paper: (T) -> Color,
+    open: String?,
+    onToggle: (String) -> Unit,
+    mark: @Composable BoxScope.(T) -> Unit = {},
+    header: @Composable ColumnScope.(T, Boolean) -> Unit,
+    body: @Composable ColumnScope.(T) -> Unit
+) {
+    items(items.size, key = { key(items[it]) }) { i ->
+        val item = items[i]
+        val id = key(item)
+        val isOpen = open == id
+        // Closed, the next note covers this one's foot; open, nothing covers it.
+        Box(Modifier.overlapNext(if (isOpen) 0.dp else 14.dp).padding(bottom = if (isOpen) 10.dp else 0.dp)) {
+            StickyNote(paper(item), id, lifted = isOpen, compactLay = true, onClick = { onToggle(id) }) {
+                header(item, isOpen)
+                if (isOpen) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Sticky.Ink.copy(alpha = 0.15f)))
+                    Spacer(Modifier.height(8.dp))
+                    body(item)
                 }
-                // The stamp stays on the paper when the note is lifted (the lifted note draws above its row).
-                Box(Modifier.matchParentSize().zIndex(2f)) { mark(item) }
             }
+            // The stamp stays on the paper when the note is lifted.
+            Box(Modifier.matchParentSize().zIndex(2f)) { mark(item) }
         }
     }
+}
+
+/** Takes [d] off the bottom of what this lays out, so the next item overlaps it by that much. */
+private fun Modifier.overlapNext(d: Dp): Modifier = this.layout { m, c ->
+    val p = m.measure(c)
+    val cut = d.roundToPx().coerceIn(0, p.height)
+    layout(p.width, p.height - cut) { p.place(0, 0) }
 }
 
 /** The board the notes are stuck to: a light desk with a faint grain. */

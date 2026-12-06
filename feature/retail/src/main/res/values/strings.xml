@@ -676,4 +676,13 @@
     <string name="pdf_kind_report">Report</string>
     <string name="pdf_kind_bill">Bill</string>
     <string name="pdf_kind_test">Test</string>
+    <string name="retail_notes_today">Today</string>
+    <string name="retail_notes_yesterday">Yesterday</string>
+    <string name="retail_notes_day_sum">%2$s · paid: %1$d</string>
+    <string name="retail_notes_stamp_refunded">REFUNDED</string>
+    <string name="retail_notes_stamp_voided">VOIDED</string>
+    <string name="retail_notes_stamp_pending">PENDING</string>
+    <string name="retail_notes_details">Details</string>
+    <string name="retail_notes_refund_details">Details / refund</string>
+    <string name="retail_method_qr">QR code</string>
 </resources>

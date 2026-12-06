@@ -447,6 +447,7 @@ class MainActivity : ComponentActivity() {
                                 OureaDestination.APEX -> if (signedIn.isManager) com.goldsky.ssp.feature.apex.ApexScreen(signedIn)
                                 OureaDestination.PRODUCTS -> if (signedIn.isManager) OureaProductsScreen()
                                 OureaDestination.TRANSACTIONS -> TransactionHistoryScreen(
+                                    notes = true,
                                     onlyStaffId = if (signedIn.isManager) null else signedIn.id,
                                     onRefund = { order, approver ->
                                         com.goldsky.ssp.feature.retail.RefundFlow.start(this@MainActivity, paymentProvider, order, approver, ::onRefundState)

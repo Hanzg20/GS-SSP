@@ -675,4 +675,13 @@
     <string name="pdf_kind_report">报表</string>
     <string name="pdf_kind_bill">账单</string>
     <string name="pdf_kind_test">测试</string>
+    <string name="retail_notes_today">今天</string>
+    <string name="retail_notes_yesterday">昨天</string>
+    <string name="retail_notes_day_sum">%1$d 笔 · %2$s</string>
+    <string name="retail_notes_stamp_refunded">已退款</string>
+    <string name="retail_notes_stamp_voided">已撤销</string>
+    <string name="retail_notes_stamp_pending">处理中</string>
+    <string name="retail_notes_details">详情</string>
+    <string name="retail_notes_refund_details">详情 / 退款</string>
+    <string name="retail_method_qr">扫码</string>
 </resources>
