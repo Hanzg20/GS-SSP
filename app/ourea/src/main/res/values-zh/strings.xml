@@ -32,7 +32,7 @@
     <string name="ourea_held_orders">挂起的订单</string>
     <string name="ourea_nothing_held_right_now">目前没有挂单</string>
     <string name="ourea_close">关闭</string>
-    <string name="ourea_goldsky">GoldSky</string>
+    <string name="ourea_goldsky">Ourea</string>
     <string name="ourea_payment_qr_code">付款二维码</string>
     <string name="ourea_ok">确定</string>
     <string name="ourea_drawer_title">钱箱</string>

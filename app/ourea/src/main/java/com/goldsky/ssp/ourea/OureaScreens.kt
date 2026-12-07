@@ -96,10 +96,11 @@ fun OureaSidebar(current: OureaDestination, onSelect: (OureaDestination) -> Unit
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Ourea's mark (the logo's two leaves, 2026-12-06): the word under it would be navy on the dark sidebar.
         Image(
-            painter = painterResource(CoreUiR.drawable.goldsky_logo),
+            painter = painterResource(R.drawable.ourea_mark),
             contentDescription = stringResource(R.string.ourea_goldsky),
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(width = 44.dp, height = 34.dp)
         )
         Spacer(modifier = Modifier.height(10.dp))
         // The destinations scroll on a short screen; the clock, Settings and the lock stay at the bottom.
