@@ -375,20 +375,19 @@ fun RegularMark(orders: Int, regularText: String, newText: String, modifier: Mod
 
 /** How a button is drawn on the paper. */
 enum class NoteButtonKind {
-    /** The main action: a box sketched in pen and scribbled in with a marker. */
+    /** The main action: a box filled in with a marker (white words). */
     Marker,
-    /** A second action: only the pen box round the words. */
+    /** A second action: the same strip, pale, words in ink. */
     Pen,
     /** A small action: the words underlined by hand. */
     Link
 }
 
 /**
- * A button drawn on a note (owner 2026-12-06: Material buttons looked pasted onto the paper; a filled block then
- * read as a rubber strip): sketched the way a person draws a box -- four separate strokes, each a little bowed,
- * running past the corners, gone over twice, never quite closed -- and for the main action scribbled in with a
- * marker (zig-zag strokes that don't reach the edges). Words in ink, in the hand face. Everything fixed by [seed],
- * so it never wobbles between refreshes. Pressed, the scribble darkens and it sinks a little. 42 dp tall (owner: smaller).
+ * A button drawn on a note (owner 2026-12-06: Material buttons looked pasted onto the paper): a hand-drawn box --
+ * edges a little bowed, corners not quite alike, a hair crooked, all fixed by [seed] so it never wobbles between
+ * refreshes -- filled with marker streaks ([NoteButtonKind.Marker]), the same strip pale ([NoteButtonKind.Pen]) or
+ * underlined ([NoteButtonKind.Link]). Pressed, it sinks a little into the paper. 38 dp tall (owner 2026-12-06: smaller; the pen-sketched version was too busy).
  */
 @Composable
 fun NoteButton(
@@ -399,98 +398,84 @@ fun NoteButton(
     kind: NoteButtonKind = NoteButtonKind.Marker,
     enabled: Boolean = true,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     seed: String = text
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val sink by animateFloatAsState(if (pressed) 0.96f else 1f, label = "sink")
-    val r = remember(seed) { Random(seed.hashCode()).let { g -> FloatArray(48) { g.nextFloat() } } }
-    val tilt = (r[47] - 0.5f) * 1.6f
+    val p = remember(seed) { Random(seed.hashCode()).let { r -> FloatArray(10) { r.nextFloat() } } }
+    val tilt = (p[9] - 0.5f) * 1.4f
+    val words = if (kind == NoteButtonKind.Marker) Color.White else ink
     Box(
         modifier
-            .heightIn(min = if (kind == NoteButtonKind.Link) 34.dp else 42.dp)
+            .heightIn(min = if (kind == NoteButtonKind.Link) 34.dp else 38.dp)
             .graphicsLayer { scaleX = sink; scaleY = sink; rotationZ = tilt; alpha = if (enabled) 1f else 0.38f }
             .drawBehind {
                 val u = 1.dp.toPx()
-                val pen = androidx.compose.ui.graphics.drawscope.Stroke(u * 2.2f, cap = StrokeCap.Round)
-                val pen2 = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.3f, cap = StrokeCap.Round)
                 when (kind) {
                     NoteButtonKind.Marker -> {
-                        scribble(r, u, ink.copy(alpha = if (pressed) 0.34f else 0.17f))
-                        drawPath(sketchBox(size, r, 0, u), ink.copy(alpha = 0.9f), style = pen)
-                        drawPath(sketchBox(size, r, 16, u), ink.copy(alpha = 0.45f), style = pen2)
+                        val path = handBox(size, p, u)
+                        drawPath(path, if (pressed) ink else ink.copy(alpha = 0.93f))
+                        // Marker strokes: faint darker bands across, a lighter one near the top.
+                        clipPath(path) {
+                            for (k in 0 until 5) {
+                                val y = size.height * (0.14f + 0.18f * k)
+                                drawLine(Color.Black.copy(alpha = 0.07f), Offset(0f, y), Offset(size.width, y + (p[k % 4] - 0.5f) * u * 4f), strokeWidth = u * 3f)
+                            }
+                            drawLine(Color.White.copy(alpha = 0.10f), Offset(0f, size.height * 0.2f), Offset(size.width, size.height * 0.16f), strokeWidth = u * 2f)
+                        }
+                        // Marker pools a little at its edges.
+                        drawPath(path, Color.Black.copy(alpha = 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.4f))
                     }
                     NoteButtonKind.Pen -> {
-                        if (pressed) scribble(r, u, ink.copy(alpha = 0.18f))
-                        drawPath(sketchBox(size, r, 0, u), ink.copy(alpha = 0.85f), style = pen)
-                        drawPath(sketchBox(size, r, 16, u), ink.copy(alpha = 0.35f), style = pen2)
+                        // The same strip, pale: the ink's colour washed thin, words in ink.
+                        val path = handBox(size, p, u)
+                        drawPath(path, ink.copy(alpha = if (pressed) 0.24f else 0.13f))
+                        drawPath(path, ink.copy(alpha = 0.18f), style = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.2f))
                     }
                     NoteButtonKind.Link -> {
                         val y = size.height - u * 9f
                         val line = Path().apply {
-                            moveTo(u * 8f, y + (r[0] - 0.5f) * u * 2f)
-                            quadraticBezierTo(size.width / 2, y + (r[1] - 0.5f) * u * 5f, size.width - u * (6f + r[2] * 6f), y + (r[3] - 0.5f) * u * 3f)
+                            moveTo(u * 10f, y + (p[0] - 0.5f) * u * 2f)
+                            quadraticBezierTo(size.width / 2, y + (p[1] - 0.5f) * u * 5f, size.width - u * 10f, y + (p[2] - 0.5f) * u * 2f)
                         }
-                        drawPath(line, ink.copy(alpha = if (pressed) 1f else 0.75f), style = pen2)
+                        drawPath(line, ink.copy(alpha = if (pressed) 1f else 0.7f), style = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.6f, cap = StrokeCap.Round))
                     }
                 }
             }
             .clickable(interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(horizontal = if (kind == NoteButtonKind.Link) 8.dp else 14.dp, vertical = 3.dp),
+            .padding(horizontal = if (kind == NoteButtonKind.Link) 8.dp else 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                androidx.compose.material3.Icon(icon, null, tint = ink, modifier = Modifier.size((fontSize.value + 4).dp))
+                androidx.compose.material3.Icon(icon, null, tint = words, modifier = Modifier.size((fontSize.value + 4).dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, color = ink, fontFamily = Sticky.Hand, fontSize = fontSize * 1.12f, fontWeight = FontWeight.Bold, maxLines = 1,
-                softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(text, color = words, fontSize = fontSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
 
-/**
- * A box drawn by hand inside [s]: four strokes, each from a little before one corner to a little past the next,
- * slightly bowed; the first starts a bit late and the last stops a bit short, so it doesn't quite close.
- * [o] picks which 16 of [r]'s numbers to use (the second pass uses others, so the two lines don't coincide).
- */
-private fun sketchBox(s: Size, r: FloatArray, o: Int, u: Float): Path {
-    fun j(i: Int, k: Float) = (r[o + i] - 0.5f) * u * k
-    val l = u * 4f; val t = u * 4f; val rt = s.width - u * 4f; val b = s.height - u * 4f
-    val over = u * 5f
-    val c = arrayOf(Offset(l + j(0, 4f), t + j(1, 4f)), Offset(rt + j(2, 4f), t + j(3, 4f)),
-                    Offset(rt + j(4, 4f), b + j(5, 4f)), Offset(l + j(6, 4f), b + j(7, 4f)))
+/** A hand-drawn box inside [s]: each corner its own radius, each edge bowed a little (from [p], 10 numbers 0..1). */
+private fun handBox(s: Size, p: FloatArray, u: Float): Path {
+    val inset = u * 2f
+    val l = inset; val t = inset; val r = s.width - inset; val b = s.height - inset
+    val maxR = (b - t) / 2.2f
+    val rad = FloatArray(4) { minOf(u * (5f + p[it] * 4f), maxR) }
+    fun bow(i: Int, k: Float) = (p[4 + i] - 0.5f) * u * k
     return Path().apply {
-        for (e in 0 until 4) {
-            val a = c[e]; val z = c[(e + 1) % 4]
-            val dx = z.x - a.x; val dy = z.y - a.y
-            val len = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
-            val ux = dx / len; val uy = dy / len
-            val before = if (e == 0) -u * (2f + r[o + 8] * 6f) else over * (0.3f + r[o + 8 + e])
-            val after = if (e == 3) -u * (1f + r[o + 12] * 5f) else over * (0.3f + r[o + 12 + (e % 3)])
-            val sx = a.x - ux * before; val sy = a.y - uy * before
-            val ex = z.x + ux * after; val ey = z.y + uy * after
-            val bow = (r[o + 4 + e] - 0.5f) * u * 5f
-            moveTo(sx, sy)
-            quadraticBezierTo((sx + ex) / 2 - uy * bow, (sy + ey) / 2 + ux * bow, ex, ey)
-        }
+        moveTo(l + rad[0], t + bow(0, 1.2f))
+        quadraticBezierTo((l + r) / 2, t + bow(1, 3f), r - rad[1], t + bow(2, 1.2f))
+        quadraticBezierTo(r, t, r + bow(3, 1f), t + rad[1])
+        quadraticBezierTo(r + bow(4, 2.4f), (t + b) / 2, r, b - rad[2])
+        quadraticBezierTo(r, b, r - rad[2], b + bow(5, 1f))
+        quadraticBezierTo((l + r) / 2, b + bow(1, -3f), l + rad[3], b)
+        quadraticBezierTo(l, b, l + bow(2, 1f), b - rad[3])
+        quadraticBezierTo(l + bow(0, -2.4f), (t + b) / 2, l, t + rad[0])
+        quadraticBezierTo(l, t, l + rad[0], t + bow(0, 1.2f))
+        close()
     }
-}
-
-/** Marker scribble: one zig-zag stroke across the box, a little uneven, not reaching the edges. */
-private fun DrawScope.scribble(r: FloatArray, u: Float, color: Color) {
-    val l = u * 10f; val rt = size.width - u * 10f; val t = u * 11f; val b = size.height - u * 11f
-    if (rt <= l || b <= t) return
-    val step = u * 6f
-    val path = Path()
-    var x = l; var k = 0; var top = true
-    path.moveTo(l, b - r[30] * u * 3f)
-    while (x < rt) {
-        x = minOf(rt, x + step * (0.8f + r[(20 + k) % 46] * 0.5f))
-        val y = if (top) t + r[(24 + k) % 46] * u * 4f else b - r[(28 + k) % 46] * u * 4f
-        path.lineTo(x, y); top = !top; k++
-    }
-    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(u * 3f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
 }

@@ -698,7 +698,7 @@ private fun KdsTicketCard(
             com.goldsky.ssp.feature.retail.sticky.NoteButton(
                 stringResource(R.string.kds_done_n, mine.sumOf { t.lines[it].quantity }) +
                     (if (struckMine > 0 && struckMine < mine.size) "  ($struckMine/${mine.size})" else ""),
-                onDone, Modifier.fillMaxWidth(0.62f).align(Alignment.End), S.Ink, icon = Icons.Default.Check, fontSize = 18.sp, seed = t.id
+                onDone, Modifier.fillMaxWidth(0.62f).align(Alignment.End), S.Ink, icon = Icons.Default.Check, fontSize = 17.sp, seed = t.id
             )
         }
     }
