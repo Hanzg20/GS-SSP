@@ -61,6 +61,7 @@ const zh = {
   },
   ordersNow: '进行中', ordersPast: '以前的订单', ordersNone: '这里还没有订单', ordersUnread: '有订单暂时读不到',
   ordersHere: '这里只显示用这个浏览器下的最近 20 张单。其他订单请打开邮件里的链接。',
+  popular: '卖得最好', dineIn: '在店里吃', dineInSub: '扫桌上的二维码点餐', scanTitle: '扫桌上的二维码', scanHint: '对准桌上的二维码，会直接打开这一桌的点餐页。', scanCameraHint: '也可以用手机自带的相机扫桌上的二维码。', scanNotOurs: '这不是本店的桌码，请扫桌上的二维码。', scanNoCamera: '打不开相机。请用手机自带的相机扫桌上的二维码。',
   myOrder: '我的订单', myOrders: '我的订单', pickupCode: '取餐号', backToMenu: '返回菜单', orderAgain: '再点一单',
   st: {
     OUT_FOR_DELIVERY: '正在配送，马上到！', DELIVERED: '已送达，祝用餐愉快！', AWAITING_PAYMENT: '等待付款', NEW: '已付款，等店家接单', ACCEPTED: '店家正在准备', READY: '好了，可以来取了！',
@@ -149,6 +150,7 @@ const en = {
   },
   ordersNow: 'In progress', ordersPast: 'Earlier orders', ordersNone: 'No orders here yet', ordersUnread: "Some orders couldn't be loaded",
   ordersHere: 'Only the last 20 orders placed in this browser are shown. For others, open the link in your order email.',
+  popular: 'Most popular', dineIn: 'Eating here', dineInSub: 'Scan the QR code on your table', scanTitle: 'Scan your table’s QR code', scanHint: 'Point at the QR code on your table: your table’s menu opens.', scanCameraHint: 'Your phone’s camera app can scan it too.', scanNotOurs: 'That isn’t one of our table codes. Scan the QR code on your table.', scanNoCamera: 'The camera didn’t open. Scan the QR code on your table with your phone’s camera app.',
   myOrder: 'Your order', myOrders: 'My orders', pickupCode: 'Pickup no.', backToMenu: 'Back to the menu', orderAgain: 'Order again',
   st: {
     OUT_FOR_DELIVERY: 'On the way to you!', DELIVERED: 'Delivered. Enjoy your meal!', AWAITING_PAYMENT: 'Waiting for payment', NEW: 'Paid · waiting for the store', ACCEPTED: 'The store is preparing it', READY: 'Ready for pickup!',
@@ -237,6 +239,7 @@ const fr = {
   },
   ordersNow: 'En cours', ordersPast: 'Commandes précédentes', ordersNone: 'Aucune commande ici pour le moment', ordersUnread: 'Certaines commandes n’ont pas pu être chargées',
   ordersHere: 'Seules les 20 dernières commandes passées dans ce navigateur sont affichées. Pour les autres, ouvrez le lien reçu par courriel.',
+  popular: 'Les plus populaires', dineIn: 'Sur place', dineInSub: 'Scannez le code QR de votre table', scanTitle: 'Scannez le code QR de votre table', scanHint: 'Visez le code QR de votre table : le menu de votre table s’ouvre.', scanCameraHint: 'L’appareil photo de votre téléphone peut aussi le scanner.', scanNotOurs: 'Ce n’est pas un code de table de chez nous. Scannez le code QR de votre table.', scanNoCamera: 'La caméra ne s’est pas ouverte. Scannez le code QR de votre table avec l’appareil photo du téléphone.',
   myOrder: 'Votre commande', myOrders: 'Mes commandes', pickupCode: 'N° de retrait', backToMenu: 'Retour au menu', orderAgain: 'Commander encore',
   st: {
     OUT_FOR_DELIVERY: 'En route vers vous !', DELIVERED: 'Livrée. Bon appétit !', AWAITING_PAYMENT: 'En attente de paiement', NEW: 'Payée · en attente du commerce', ACCEPTED: 'En préparation', READY: 'Prête à récupérer !',
@@ -325,6 +328,7 @@ const ar = {
   },
   ordersNow: 'قيد التنفيذ', ordersPast: 'الطلبات السابقة', ordersNone: 'لا توجد طلبات هنا بعد', ordersUnread: 'تعذّر تحميل بعض الطلبات',
   ordersHere: 'تظهر هنا آخر 20 طلبًا فقط من هذا المتصفح. لبقية الطلبات افتح الرابط في رسالة البريد الإلكتروني.',
+  popular: 'الأكثر طلبًا', dineIn: 'تناول هنا', dineInSub: 'امسح رمز QR على طاولتك', scanTitle: 'امسح رمز QR على طاولتك', scanHint: 'وجّه الكاميرا إلى رمز QR على طاولتك لتُفتح قائمة طاولتك.', scanCameraHint: 'يمكن لتطبيق الكاميرا في هاتفك مسحه أيضًا.', scanNotOurs: 'هذا ليس رمز طاولة لدينا. امسح رمز QR على طاولتك.', scanNoCamera: 'لم تُفتح الكاميرا. امسح رمز QR على طاولتك بتطبيق الكاميرا في هاتفك.',
   myOrder: 'طلبك', myOrders: 'طلباتي', pickupCode: 'رقم الاستلام', backToMenu: 'العودة إلى القائمة', orderAgain: 'اطلب مجددًا',
   st: {
     OUT_FOR_DELIVERY: 'في الطريق إليك!', DELIVERED: 'تم التوصيل. بالهناء والشفاء!', AWAITING_PAYMENT: 'بانتظار الدفع', NEW: 'مدفوع · بانتظار المتجر', ACCEPTED: 'المتجر يحضّر طلبك', READY: 'جاهز للاستلام!',

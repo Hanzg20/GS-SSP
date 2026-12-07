@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { Plus, Minus, X, ChevronRight, ChevronDown, Loader2, Phone, MapPin, Clock, CheckCircle2, AlertTriangle, ClipboardList,
-  Globe, Check, Search, ShieldAlert, ShoppingBag, ChefHat, PackageCheck, XCircle, Store, Bike, CalendarClock, RotateCcw, Ticket, Award, Star, CreditCard } from 'lucide-react'
+  Globe, Check, Search, ShieldAlert, ShoppingBag, ChefHat, PackageCheck, XCircle, Store, Bike, CalendarClock, RotateCcw, Ticket, Award, Star, CreditCard, QrCode, UtensilsCrossed } from 'lucide-react'
 import { T, LANG, LANGS, pickLang, dishName } from './i18n.js'
 import { AK } from './arke-i18n.js'
 import { supabase, callFunction, money, store, newRef } from './lib.js'
-import { DishImg, Sheet, DishSheet, AvoidSheet, Signature, CategorySheet, useMenuSections, useCategoryTabs, DishRow } from './shared.jsx'
+import { DishImg, Sheet, DishSheet, AvoidSheet, Signature, CategorySheet, useMenuSections, useCategoryTabs, DishRow, avoidWarning } from './shared.jsx'
 import ArkePolicy, { PolicyLinks } from './ArkePolicy.jsx'
 import { isEmail, savedEmail, saveEmail, loadNuvei, mountNuvei, TipPicker, tipCentsOf, EmailField } from './pay.jsx'
 
@@ -187,7 +187,125 @@ function ModeSwitch({ s, mode, setMode }) {
   )
 }
 
-function StoreCard({ s, canOrder, mode, setMode }) {
+/**
+ * Eating here (2026-12-06, the store page as the regulars' one way in): a store with QR tables offers its
+ * table menu. The QR on the table is the way to a table (its token), so this opens a scanner where the browser
+ * has one (BarcodeDetector: Android Chrome), else says to use the phone's camera app. Only this site's table
+ * links are followed.
+ */
+function DineInRow({ onOpen }) {
+  return (
+    <button onClick={onOpen} className="mt-2 w-full max-w-md flex items-center gap-3 rounded-2xl border border-slate-200 px-3 py-2.5 text-start">
+      <UtensilsCrossed className="w-5 h-5 text-gold-700 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-black text-sm text-ink">{AK.dineIn}</span>
+        <span className="block text-xs text-ink-mute truncate">{AK.dineInSub}</span>
+      </span>
+      <QrCode className="w-5 h-5 text-ink-soft shrink-0" />
+      <ChevronRight className="w-4 h-4 text-ink-mute shrink-0 rtl:rotate-180" />
+    </button>
+  )
+}
+
+/**
+ * A table QR ("<scan site>/?t=<token>") as this site's table link; null = not a table code. Only the token is
+ * taken: the printed host may be another name for this site (each terminal sets its own), and nobody is sent
+ * anywhere but here.
+ */
+export function tableLinkOf(text, origin = window.location.origin) {
+  try {
+    const t = new URL(String(text).trim()).searchParams.get('t') || ''
+    return /^[A-Za-z0-9_-]{16,64}$/.test(t) ? `${origin}/?t=${encodeURIComponent(t)}` : null
+  } catch { return null }
+}
+
+function TableScanSheet({ onClose }) {
+  const videoRef = useRef(null)
+  const [state, setState] = useState('BarcodeDetector' in window ? 'starting' : 'none')   // starting | scanning | none | failed
+  const [wrong, setWrong] = useState(false)
+  useEffect(() => {
+    if (state !== 'starting') return
+    let stream = null, timer = null, stopped = false
+    ;(async () => {
+      try {
+        const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+        if (stopped) return
+        const v = videoRef.current
+        v.srcObject = stream
+        await v.play()
+        setState('scanning')
+        const tick = async () => {
+          if (stopped) return
+          try {
+            const codes = await detector.detect(v)
+            for (const c of codes) {
+              const link = tableLinkOf(c.rawValue)
+              if (link) { stopped = true; window.location.href = link; return }
+              setWrong(true)
+            }
+          } catch { /* a frame it couldn't read */ }
+          timer = setTimeout(tick, 300)
+        }
+        tick()
+      } catch { if (!stopped) setState('failed') }
+    })()
+    return () => { stopped = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()) }
+  }, [state])
+  return (
+    <Sheet onClose={onClose}>
+      <div className="px-5 pt-5 pb-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-black text-xl text-ink">{AK.scanTitle}</h2>
+          <button onClick={onClose} aria-label={T.close} className="p-1 text-ink-mute"><X className="w-6 h-6" /></button>
+        </div>
+        {(state === 'starting' || state === 'scanning') && (
+          <div className="relative aspect-square max-w-xs mx-auto rounded-3xl overflow-hidden bg-ink">
+            <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
+            <div className="absolute inset-10 border-4 border-gold-400/80 rounded-2xl" />
+            {state === 'starting' && <Loader2 className="absolute inset-0 m-auto w-8 h-8 text-white animate-spin" />}
+          </div>
+        )}
+        {state === 'none' || state === 'failed'
+          ? <div className="flex flex-col items-center text-center py-4">
+              <QrCode className="w-14 h-14 text-gold-600" />
+              <p className="mt-3 font-bold text-ink">{state === 'failed' ? AK.scanNoCamera : AK.scanCameraHint}</p>
+            </div>
+          : <p className="text-sm text-ink-soft text-center">{AK.scanHint}</p>}
+        {wrong && <p className="text-sm font-bold text-red-600 text-center">{AK.scanNotOurs}</p>}
+      </div>
+    </Sheet>
+  )
+}
+
+/** One best seller: photo with its rank, name, price, + (options open the dish first). */
+function PopularCard({ p, rank, avoid, here, onOpen, onQuickAdd }) {
+  const w = avoidWarning(p, avoid)
+  return (
+    <div role="button" tabIndex={0} onClick={() => onOpen(p)}
+      className="snap-start shrink-0 w-36 bg-white rounded-2xl shadow-card overflow-hidden active:bg-slate-50 flex flex-col">
+      <div className="relative">
+        <DishImg src={p.image_url} lazy className="w-36 h-28 object-cover bg-slate-100"
+          fallback={<div className="w-36 h-28 bg-gradient-to-br from-gold-50 to-sky-50" />} />
+        <span className={`absolute top-1.5 start-1.5 w-6 h-6 rounded-full text-xs font-black flex items-center justify-center shadow ${rank <= 3 ? 'bg-gold-500 text-ink' : 'bg-white text-ink-soft'}`}>{rank}</span>
+        {w?.hit && <ShieldAlert className="absolute top-1.5 end-1.5 w-6 h-6 p-1 rounded-full bg-red-600 text-white" />}
+      </div>
+      <div className="p-2.5 flex-1 flex flex-col">
+        <h3 className="font-black text-sm text-ink leading-snug line-clamp-2">{dishName(p)}</h3>
+        <div className="mt-auto pt-1.5 flex items-center justify-between">
+          <span className="font-black text-gold-700">{money(p.price_cents)}{p.modifier_groups?.length ? <sup className="text-[10px]">+</sup> : null}</span>
+          <button onClick={(e) => { e.stopPropagation(); p.modifier_groups?.length ? onOpen(p) : onQuickAdd(p) }} aria-label={T.add}
+            className="relative w-8 h-8 rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-ink flex items-center justify-center active:scale-90 transition-transform">
+            <Plus className="w-4 h-4" strokeWidth={3} />
+            {here > 0 && <span className="absolute -top-1.5 -end-1.5 bg-ink text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center">{here}</span>}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function StoreCard({ s, canOrder, mode, setMode, onDineIn }) {
   const ahead = canOrder && !s.open_now
   const [week, setWeek] = useState(false)
   const today = isoToday(s.timezone)
@@ -206,6 +324,7 @@ function StoreCard({ s, canOrder, mode, setMode }) {
         </div>
         <h1 className="mt-2 font-black text-2xl text-ink leading-tight">{s.name}</h1>
         <ModeSwitch s={s} mode={mode} setMode={setMode} />
+        {s.dine_in && onDineIn && <DineInRow onOpen={onDineIn} />}
         <div className="mt-3 space-y-1.5 text-sm text-ink-soft">
           {hasHours && (
             <button onClick={() => setWeek(!week)} className="flex items-center gap-2 text-start">
@@ -1294,6 +1413,7 @@ function StorePage({ slug }) {
   const [avoidOpen, setAvoidOpen] = useState(false)
   const [catsOpen, setCatsOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [scanOpen, setScanOpen] = useState(false)
   const [dishFor, setDishFor] = useState(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
@@ -1374,6 +1494,8 @@ function StorePage({ slug }) {
   if (state === 'loading' || !menu) return <ArkeScreen busy text={T.loading} />
 
   const s = menu.store
+  // Best sellers still on the menu and not sold out, in the server's order.
+  const popular = (menu.popular || []).map((x) => byId[x.id]).filter((p) => p && !p.sold_out)
   const fulfil = s.delivery ? mode : 'PICKUP'   // a store that stopped delivering: back to pickup
   const slots = s.slots?.[fulfil] || []
   const canOrder = s.online_pay && (s.open_now || slots.length > 0)   // closed: ordering ahead only
@@ -1436,7 +1558,7 @@ function StorePage({ slug }) {
         </aside>
 
         <main className="min-w-0">
-          <StoreCard s={s} canOrder={canOrder} mode={fulfil} setMode={setMode} />
+          <StoreCard s={s} canOrder={canOrder} mode={fulfil} setMode={setMode} onDineIn={() => setScanOpen(true)} />
           {(myOrders.list().length > 0 || s.login || signedIn.get(slug)) && (
             <a href={ordersUrl(slug)} className="mt-3 bg-white rounded-2xl shadow-card px-4 py-3 flex items-center gap-3">
               <ClipboardList className="w-5 h-5 text-gold-700 shrink-0" />
@@ -1460,6 +1582,18 @@ function StorePage({ slug }) {
               <Search className="w-10 h-10 text-slate-300" />
               <p className="mt-3 font-bold text-ink-soft">{T.noMatch}</p>
             </div>
+          )}
+          {popular.length > 0 && !q && (
+            // The store's best sellers of the last 30 days, ranked: a strip of small cards to swipe (the server
+            // leaves a quiet store without), so the menu still starts near the top.
+            <section className="pt-6">
+              <h2 className="font-black text-xl text-ink mb-3 flex items-center gap-2"><Star className="w-5 h-5 text-gold-500 fill-gold-400" />{AK.popular}</h2>
+              <div className="-mx-4 px-4 scroll-px-4 lg:mx-0 lg:px-0 lg:scroll-px-0 flex gap-3 overflow-x-auto no-scrollbar snap-x pb-1">
+                {popular.map((p, i) => (
+                  <PopularCard key={p.id} p={p} rank={i + 1} avoid={avoid} here={inCart(p.id)} onOpen={setDishFor} onQuickAdd={(x) => addLine(x)} />
+                ))}
+              </div>
+            </section>
           )}
           {sections.map(({ c, items }) => (
             <section key={c} ref={(el) => { nav.sectionRefs.current[c] = el }} className="pt-6">
@@ -1529,6 +1663,7 @@ function StorePage({ slug }) {
       {toast && <div className="fixed start-4 end-4 bottom-24 lg:bottom-8 z-[60] max-w-md mx-auto bg-ink text-white text-sm font-bold px-4 py-3 rounded-2xl shadow-lift text-center flex items-center justify-center gap-2"><CheckCircle2 className="w-4 h-4" />{toast}</div>}
       {avoidOpen && <AvoidSheet avoid={avoid} setAvoid={setAvoid} onClose={() => setAvoidOpen(false)} />}
       {menuOpen && <MenuSheet onClose={() => setMenuOpen(false)} />}
+      {scanOpen && <TableScanSheet onClose={() => setScanOpen(false)} />}
       {catsOpen && <CategorySheet sections={sections} active={nav.activeCat} onPick={(c) => { setCatsOpen(false); nav.jumpTo(c) }} onClose={() => setCatsOpen(false)} />}
       {dishFor && (
         <DishSheet product={dishFor} avoid={avoid} onClose={() => setDishFor(null)}
