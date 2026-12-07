@@ -152,7 +152,8 @@ Aegis QR (2026-12-07, owner named it; DESIGN ONLY, no code yet) -- the phone-pay
                   `qrbox` (schema `qrbox`, `qrbox-*` functions, `vertical_type = 'QRBOX'`). `docs/system_architecture.md` §25,
                   draft `docs/qr_box_design.md`. Phase 1 built + sandbox-tested 2026-12-07: `qrbox-pay` / `-pay-dmn` / `-link` /
                   `-sweep` (pg_cron 10 s), page `QrApp.jsx`, Cael "Aegis QR" page, box simulator `tools/qrbox-sim` (stands in for the
-                  firmware; `state-test.sql` = 21 rolled-back checks). EdgeNexus firmware not done. Nuvei's DMN never arrived in the
+                  firmware; `state-test.sql` = 21 rolled-back checks). EdgeNexus firmware Aegis QR mode written 2026-12-07 (gs-EdgeNexus 5e36325, v1.1.0,
+                  `firmware/components/qrbox`, set up over the serial console) -- builds, not yet run on a board. Nuvei's DMN never arrived in the
                   sandbox: the sweep asks Nuvei about payments left OPEN 6 min. Not the Aegis terminals' own phone-QR pay (`qr_payment_live`, still off).
 Vendor SDK stub types not backed by any real AAR (`com.pax.dal.*`, `com.pax.neptunelite.api.*` -- the NeptuneLite DAL API,
 distinct from the POSLink AAR in libs/pax) live in `core/hardware/src/main/java/com/pax/**`, shared by every app shell.

@@ -1656,7 +1656,7 @@ Uber ─(orders.cancel / orders.failure)─> online_uber_order_cancel → CANCEL
 
 ## 25. Aegis QR：手机扫码付款、无刷卡终端 (Aegis QR — Phone Pay without a Card Terminal, 2026-12-07)
 
-名称 Aegis QR（店主 2026-12-07 定），硬件称"扫码盒"，技术标识 `qrbox`。对标 WeVend PayQR：机器里装一块便宜的控制板，机器上贴一张固定二维码，顾客用手机付款，控制板发脉冲启动机器。设计草案与待定事项：`docs/qr_box_design.md`。**状态：第 1 期（云端、网页、模拟器、Cael）已做并在沙箱测过（v2.71）；EdgeNexus 固件未做。**
+名称 Aegis QR（店主 2026-12-07 定），硬件称"扫码盒"，技术标识 `qrbox`。对标 WeVend PayQR：机器里装一块便宜的控制板，机器上贴一张固定二维码，顾客用手机付款，控制板发脉冲启动机器。设计草案与待定事项：`docs/qr_box_design.md`。**状态：第 1 期（云端、网页、模拟器、Cael）已做并在沙箱测过（v2.71）；第 2 期 EdgeNexus 固件已写、编译通过，待上板测试（§25.8）。**
 
 ### 25.1 定位与范围
 *   **低价入门**：给不买刷卡终端的小运营商，或给已有投币机加一种付款方式。
@@ -1728,3 +1728,5 @@ EdgeNexus 现有：每 2–5 秒轮询 `device_commands`（直连 Supabase REST�
 | 关闭 PAX 部分 | Aegis QR 没有刷卡终端 |
 | 4G 版（Cat-1 模块，PPP） | 户外很多地方没有 Wi-Fi |
 | OLED 显示二维码对应的机器名、在线状态、"已付款，启动中" | 现场排障；顾客看得到在启动 |
+
+**第 2 期已写（2026-12-07，gs-EdgeNexus 5e36325，固件 v1.1.0）**：组件 `firmware/components/qrbox`，NVS 模式 `qrbox` / `wash`（默认 wash，洗车路径不变）。已做：`qrbox-link` 签名轮询与回报（双向 HMAC，无服务器签名的应答不理；时钟用 SNTP，再用服务器应答时间校准，第一次 401 用 `Date` 头）、脉冲一开始就回 STARTED（送不出去重发 60 秒）、过期回 EXPIRED、上一位顾客的脉冲没发完就等、但不超过截止时间；发脉冲前把命令号写入 NVS，断电重启不会再启动一次、只补 STARTED；不跑 PAX / `device_commands` / 断网补传；Wi-Fi 每 30 秒重连；OLED 显示 SN / 在线 / 脉冲进度；串口设置命令（`wifi` / `sn` / `qrkey` / `mode` / `status` / `reboot`）；`relay_activate_pulses` 按每台盒子的脉冲宽度 / 间隔。ESP-IDF 5.3 编译无警告；**还没在板子上跑过**，台架测试清单在 gs-EdgeNexus `docs/GS-EN-DevManual.md` §6。未做：4G 版、机器运行信号（光耦输入）回报。
