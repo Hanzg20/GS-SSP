@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -99,16 +100,34 @@ object Kds {
             java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(it + skew))
         }
 
+    /**
+     * Kitchen stations (2026-12-06): a screen set to some menu categories shows only their lines. A line with no
+     * category (no product, older ticket, custom item) shows on every station -- better twice than never.
+     */
+    fun forStation(line: KitchenRepository.Line, station: Set<String>): Boolean =
+        station.isEmpty() || line.category == null || line.category in station
+
+    /** The lines of [t] this screen shows (cleared ones included, ticked). */
+    fun shown(t: Ticket, station: Set<String>): List<Int> = t.lines.indices.filter { forStation(t.lines[it], station) }
+
+    /** The lines of [t] this screen still has to make: shown and not cleared by any station. */
+    fun mine(t: Ticket, station: Set<String>): List<Int> = shown(t, station).filter { it !in t.lines_done }
+
+    /** Tickets this station has cleared its part of, newest first: what Recall can bring back. */
+    fun recallable(open: List<Ticket>, done: List<Ticket>, station: Set<String>): List<Ticket> =
+        if (station.isEmpty()) done
+        else (done + open.filter { mine(it, station).isEmpty() }).filter { t -> shown(t, station).isNotEmpty() }.distinctBy { it.id }
+
     /** "All day": how many of each dish the open tickets still need, most first (same name + options = same dish; struck lines are made). */
-    fun allDay(open: List<Ticket>, struck: Map<String, Set<Int>> = emptyMap()): List<Pair<String, Int>> =
-        open.flatMap { t -> t.lines.filterIndexed { i, _ -> i !in struck[t.id].orEmpty() } }
+    fun allDay(open: List<Ticket>, struck: Map<String, Set<Int>> = emptyMap(), station: Set<String> = emptySet()): List<Pair<String, Int>> =
+        open.flatMap { t -> mine(t, station).filter { it !in struck[t.id].orEmpty() }.map { t.lines[it] } }
             .groupBy { (listOf(it.name) + it.options).joinToString(" + ") }
             .map { (k, v) -> k to v.sumOf { it.quantity } }
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
 
     /** Portions still to make on the open tickets (struck lines are made). */
-    fun toMake(open: List<Ticket>, struck: Map<String, Set<Int>> = emptyMap()): Int =
-        open.sumOf { t -> t.lines.filterIndexed { i, _ -> i !in struck[t.id].orEmpty() }.sumOf { it.quantity } }
+    fun toMake(open: List<Ticket>, struck: Map<String, Set<Int>> = emptyMap(), station: Set<String> = emptySet()): Int =
+        open.sumOf { t -> mine(t, station).filter { it !in struck[t.id].orEmpty() }.sumOf { t.lines[it].quantity } }
 
     /** How long the open tickets have waited on average; 0 with none. */
     fun averageAgeMs(ages: List<Long>): Long = if (ages.isEmpty()) 0L else ages.sum() / ages.size
@@ -126,6 +145,10 @@ class KitchenViewModel : ViewModel() {
     /** An online order the kitchen finished but that couldn't be marked ready: the counter has to (its code). */
     var onlineNotReady by mutableStateOf<String?>(null)
     var skew = 0L; private set
+    /** This screen's station (menu categories); empty = everything. */
+    var station by mutableStateOf(com.goldsky.ssp.payment.DeviceRepository.getKitchenStation()); private set
+    /** "Sold out" result to show: the dish's name and whether it was saved. */
+    var soldOut by mutableStateOf<Pair<String, Boolean>?>(null)
     /** Lines a cook struck through, per ticket: this screen only, gone with the ticket. */
     val struck = mutableStateMapOf<String, Set<Int>>()
     private var seen: Set<String>? = null
@@ -134,6 +157,7 @@ class KitchenViewModel : ViewModel() {
     private var job: Job? = null
 
     fun start(context: Context) {
+        station = com.goldsky.ssp.payment.DeviceRepository.getKitchenStation()
         if (job?.isActive == true) return
         val app = context.applicationContext
         job = viewModelScope.launch {
@@ -163,8 +187,53 @@ class KitchenViewModel : ViewModel() {
         struck[id] = if (i in cur) cur - i else cur + i
     }
 
-    fun bump(t: Ticket) = set(t, true)
-    fun recall(t: Ticket) = set(t, false)
+    /** DONE on a ticket: this screen's lines are made (all of them on a screen with no station). */
+    fun bump(t: Ticket) {
+        val lines = Kds.mine(t, station)
+        if (lines.isEmpty()) return
+        val all = lines.size + t.lines_done.size >= t.lines.size
+        if (station.isEmpty() && t.lines_done.isEmpty()) { set(t, true); return }
+        // A station's part: the ticket stays open for the others (it leaves this screen at once).
+        pending += t.id
+        val cleared = t.copy(lines_done = (t.lines_done + lines).distinct())
+        open = if (all) open.filter { it.id != t.id } else open.map { if (it.id == t.id) cleared else it }
+        if (all) done = listOf(cleared) + done
+        viewModelScope.launch {
+            val r = KitchenRepository.linesDone(t.id, lines, true, null)
+            pending -= t.id
+            if (r == null) { failed = true; open = (open.filter { it.id != t.id } + t).sortedBy { it.created_at }; done = done.filter { it.id != t.id } }
+            else if (r.all_done) readyOnline(t)
+        }
+    }
+
+    /** Recall: back up on this screen (a station puts back only its own lines). */
+    fun recall(t: Ticket) {
+        if (station.isEmpty()) { set(t, false); return }
+        val lines = Kds.shown(t, station).filter { it in t.lines_done }
+        if (lines.isEmpty()) return
+        val back = t.copy(lines_done = t.lines_done - lines.toSet(), status = "NEW")
+        done = done.filter { it.id != t.id }
+        open = (open.filter { it.id != t.id } + back).sortedBy { it.created_at }
+        viewModelScope.launch {
+            if (KitchenRepository.linesDone(t.id, lines, false, null) == null) failed = true
+        }
+    }
+
+    /** Sold out from the kitchen: the dish's stock goes to 0, so the counter, QR and online ordering stop selling it. */
+    fun markSoldOut(line: KitchenRepository.Line) {
+        val id = line.product_id ?: return
+        viewModelScope.launch {
+            val r = com.goldsky.ssp.payment.InventoryRepository.change(id, com.goldsky.ssp.payment.InventoryRepository.COUNT, 0,
+                null, null, com.goldsky.ssp.payment.InventoryRepository.newRef())
+            soldOut = line.name to r.ok
+        }
+    }
+
+    private suspend fun readyOnline(t: Ticket) {
+        val orderId = t.order_id ?: return
+        val r = com.goldsky.ssp.payment.ArkeOrderRepository.readyById(orderId, t.isUber, null)
+        if (com.goldsky.ssp.payment.ArkeOrderRepository.readyNeedsStaff(r)) onlineNotReady = t.online_code ?: "?"
+    }
 
     private fun set(t: Ticket, isDone: Boolean) {
         if (isDone) { pending += t.id; open = open.filter { it.id != t.id }; done = listOf(t) + done }
@@ -174,11 +243,7 @@ class KitchenViewModel : ViewModel() {
             pending -= t.id
             // An online order: ready for the customer / courier too, as the counter's Ready button does.
             // Not on a recall: an order once ready stays so.
-            val orderId = t.order_id
-            if (ok && isDone && orderId != null) {
-                val r = com.goldsky.ssp.payment.ArkeOrderRepository.readyById(orderId, t.isUber, null)
-                if (com.goldsky.ssp.payment.ArkeOrderRepository.readyNeedsStaff(r)) onlineNotReady = t.online_code ?: "?"
-            }
+            if (ok && isDone) readyOnline(t)
             if (!ok) {
                 failed = true
                 // Back where it was; the next read puts everything right anyway.
@@ -254,11 +319,15 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
     var allDayChoice by remember { mutableStateOf<Boolean?>(null) }
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 1000
     val showAllDay = allDayChoice ?: wide
-    val levels = vm.open.map { Kds.level(Kds.ageMs(it, vm.skew, now)) }
+    // A station sees only the tickets with something left for it.
+    val board = vm.open.filter { Kds.mine(it, vm.station).isNotEmpty() }
+    val recallList = Kds.recallable(vm.open, vm.done, vm.station)
+    var soldOutAsk by remember { mutableStateOf<KitchenRepository.Line?>(null) }
+    val levels = board.map { Kds.level(Kds.ageMs(it, vm.skew, now)) }
     val waiting = levels.count { it == Kds.Level.AMBER }
     val late = levels.count { it == Kds.Level.LATE }
     // Tickets on the board when it first loads just hang; later ones are slapped on.
-    val ids = vm.open.map { it.id }.toSet()
+    val ids = board.map { it.id }.toSet()
     var known by remember { mutableStateOf<Set<String>?>(null) }
     val arrived = known?.let { ids - it }.orEmpty()
     LaunchedEffect(ids, vm.loaded) {
@@ -277,7 +346,13 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Text(stringResource(R.string.kds_title), color = S.Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = S.Hand)
             Spacer(Modifier.width(18.dp))
-            KdsCountPill(stringResource(R.string.kds_open_count, vm.open.size), S.Ink)
+            if (vm.station.isNotEmpty()) {
+                // Which station this screen is: its categories, in marker.
+                Text(vm.station.sorted().joinToString(" · "), color = S.StampRed, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 320.dp))
+                Spacer(Modifier.width(14.dp))
+            }
+            KdsCountPill(stringResource(R.string.kds_open_count, board.size), S.Ink)
             if (waiting > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_waiting_count, waiting), InkWatch) }
             if (late > 0) { Spacer(Modifier.width(8.dp)); KdsCountPill(stringResource(R.string.kds_late_count, late), InkLate) }
             if (vm.offline) {
@@ -290,7 +365,7 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
             Spacer(Modifier.weight(1f))
             KdsHeaderButton(Icons.Default.FormatListNumbered, stringResource(R.string.kds_all_day), selected = showAllDay) { allDayChoice = !showAllDay }
             Spacer(Modifier.width(8.dp))
-            KdsHeaderButton(Icons.Default.History, stringResource(R.string.kds_recall), enabled = vm.done.isNotEmpty()) { showRecall = true }
+            KdsHeaderButton(Icons.Default.History, stringResource(R.string.kds_recall), enabled = recallList.isNotEmpty()) { showRecall = true }
             Spacer(Modifier.width(18.dp))
             Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)), color = S.Ink, fontSize = 28.sp,
                 fontWeight = FontWeight.Bold)
@@ -305,7 +380,7 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                         if (vm.offline) Text(stringResource(R.string.kds_offline), color = Label, fontSize = 22.sp)
                         else CircularProgressIndicator(color = Label)
                     }
-                } else if (vm.open.isEmpty()) {
+                } else if (board.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         StickyNote(S.Mint, "kds-empty", Modifier.width(420.dp), pin = S.PinGreen) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -325,18 +400,19 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                         verticalItemSpacing = 8.dp,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        staggeredItems(vm.open, key = { it.id }) { t ->
+                        staggeredItems(board, key = { it.id }) { t ->
                             KdsTicketCard(t, Kds.ageMs(t, vm.skew, now), vm.skew, vm.struck[t.id].orEmpty(), slap = t.id in arrived,
-                                onLine = { i -> vm.toggleLine(t.id, i) }, onDone = { vm.bump(t) })
+                                station = vm.station, onLine = { i -> vm.toggleLine(t.id, i) }, onDone = { vm.bump(t) },
+                                onSoldOut = { soldOutAsk = it })
                         }
                     }
                 }
             }
             if (showAllDay) KdsAllDayPanel(
-                Kds.allDay(vm.open, vm.struck),
-                toMake = Kds.toMake(vm.open, vm.struck),
+                Kds.allDay(board, vm.struck, vm.station),
+                toMake = Kds.toMake(board, vm.struck, vm.station),
                 late = late,
-                avgMs = Kds.averageAgeMs(vm.open.map { Kds.ageMs(it, vm.skew, now) })
+                avgMs = Kds.averageAgeMs(board.map { Kds.ageMs(it, vm.skew, now) })
             )
         }
     }
@@ -350,7 +426,7 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                 }
                 // The tickets just taken down, as a pile: tap one to put it back up.
                 LazyColumn(Modifier.heightIn(max = 460.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
-                    items(vm.done, key = { it.id }) { t ->
+                    items(recallList, key = { it.id }) { t ->
                         StickyNote(ticketPaper(t), t.id, compactLay = true, onClick = { vm.recall(t); showRecall = false }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 KdsKindIcon(t, 30.dp)
@@ -363,7 +439,7 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                                             Text(stringResource(R.string.kds_done_at, it), color = S.InkSoft, fontSize = 14.sp)
                                         }
                                     }
-                                    Text(t.lines.joinToString(", ") { "${it.quantity}× ${it.name}" }, color = S.InkSoft, fontSize = 14.sp,
+                                    Text(Kds.shown(t, vm.station).joinToString(", ") { "${t.lines[it].quantity}× ${t.lines[it].name}" }, color = S.InkSoft, fontSize = 14.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Spacer(Modifier.width(8.dp))
@@ -374,6 +450,37 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+    soldOutAsk?.let { line ->
+        Dialog(onDismissRequest = { soldOutAsk = null }) {
+            Column(Modifier.label(RoundedCornerShape(8.dp)).padding(24.dp).widthIn(min = 380.dp, max = 520.dp)) {
+                Text(stringResource(R.string.kds_sold_out_title, line.name), color = S.Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.kds_sold_out_hint), color = S.InkSoft, fontSize = 16.sp)
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(50)).border(1.5.dp, S.Ink.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .clickable { soldOutAsk = null }, contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.kds_cancel), color = S.Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(50)).background(InkLate)
+                        .clickable { vm.markSoldOut(line); soldOutAsk = null }, contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.kds_sold_out), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+    vm.soldOut?.let { (name, ok) ->
+        LaunchedEffect(name, ok) { delay(5000); vm.soldOut = null }
+        Box(Modifier.fillMaxSize().padding(top = 96.dp, start = 24.dp, end = 24.dp), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.label().clickable { vm.soldOut = null }.padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (ok) Icons.Default.Check else Icons.Default.WifiOff, null, tint = if (ok) InkGood else InkLate)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(if (ok) R.string.kds_sold_out_done else R.string.kds_sold_out_failed, name),
+                    color = if (ok) InkGood else InkLate, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -497,7 +604,13 @@ private fun KdsKindIcon(t: Ticket, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, slap: Boolean, onLine: (Int) -> Unit, onDone: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun KdsTicketCard(
+    t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, slap: Boolean, station: Set<String>,
+    onLine: (Int) -> Unit, onDone: () -> Unit, onSoldOut: (KitchenRepository.Line) -> Unit
+) {
+    val shown = Kds.shown(t, station)
+    val mine = Kds.mine(t, station)
     val level = Kds.level(ageMs)
     val ink = levelInk(level)
     val isNew = ageMs < 45_000
@@ -535,10 +648,18 @@ private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, 
             // A pencil rule, then the dishes.
             Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(S.Ink.copy(alpha = 0.18f)))
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                t.lines.forEachIndexed { i, line ->
-                    val off = i in struck
+                shown.forEach { i ->
+                    val line = t.lines[i]
+                    // Struck here, or already cleared by another station.
+                    val cleared = i in t.lines_done
+                    val off = i in struck || cleared
                     val a = if (off) 0.4f else 1f
-                    Row(Modifier.fillMaxWidth().clickable { onLine(i) }.padding(vertical = 5.dp)) {
+                    // Tap: strike it (this screen). Hold: sold out (the dish has a product to mark).
+                    Row(Modifier.fillMaxWidth().combinedClickable(
+                        enabled = !cleared,
+                        onClick = { onLine(i) },
+                        onLongClick = if (line.product_id != null) ({ onSoldOut(line) }) else null
+                    ).padding(vertical = 5.dp)) {
                         // The quantity circled in pen (2+ in red, so it isn't missed); struck lines get a tick.
                         Box(Modifier.size(34.dp).border(2.dp, (if (line.quantity > 1 && !off) InkLate else S.Ink).copy(alpha = 0.75f * a), CircleShape),
                             contentAlignment = Alignment.Center) {
@@ -573,10 +694,11 @@ private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, 
                 Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(8.dp))
                 // "DONE · 6": how many portions this button says are made.
-                Text(stringResource(R.string.kds_done_n, t.lines.sumOf { it.quantity }), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                if (struck.isNotEmpty() && struck.size < t.lines.size) {
+                Text(stringResource(R.string.kds_done_n, mine.sumOf { t.lines[it].quantity }), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                val struckMine = mine.count { it in struck }
+                if (struckMine > 0 && struckMine < mine.size) {
                     Spacer(Modifier.width(10.dp))
-                    Text("${struck.size}/${t.lines.size}", fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.SemiBold)
+                    Text("$struckMine/${mine.size}", fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -608,6 +730,7 @@ fun KitchenDisplaySettings(onEnter: (() -> Unit)?) {
             }
             Switch(checked = paper, onCheckedChange = { paper = it; com.goldsky.ssp.payment.DeviceRepository.persistKitchenPaper(it) })
         }
+        KitchenStationSetting()
         if (onEnter != null) {
             Button(onClick = onEnter) { Text(stringResource(R.string.kds_use_this_terminal)) }
         }
@@ -699,6 +822,35 @@ fun KitchenReadyBar() {
                 }
                 Spacer(Modifier.width(8.dp))
                 Text("✕", color = Color.White, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+/**
+ * Kitchen station: which menu categories this kitchen display shows (none = all). One screen per station
+ * (hot / cold / noodles / bar); each clears its own lines, the ticket is done when every line is.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun KitchenStationSetting() {
+    var chosen by remember { mutableStateOf(com.goldsky.ssp.payment.DeviceRepository.getKitchenStation()) }
+    var categories by remember { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(Unit) {
+        categories = com.goldsky.ssp.payment.InventoryRepository.list()
+            ?.mapNotNull { it.category?.trim()?.ifBlank { null } }?.distinct()?.sorted() ?: emptyList()
+    }
+    fun save(next: Set<String>) { chosen = next; com.goldsky.ssp.payment.DeviceRepository.persistKitchenStation(next) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.kds_station), fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.kds_station_hint), style = MaterialTheme.typography.bodySmall)
+        val list = categories
+        if (list == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(selected = chosen.isEmpty(), onClick = { save(emptySet()) }, label = { Text(stringResource(R.string.kds_station_all)) })
+            // A category this screen was set to but no product has any more stays listed, so it can be taken off.
+            (list + chosen).distinct().sorted().forEach { c ->
+                FilterChip(selected = c in chosen, onClick = { save(if (c in chosen) chosen - c else chosen + c) }, label = { Text(c) })
             }
         }
     }

@@ -656,6 +656,15 @@
     <string name="sticky_over">over</string>
     <string name="sticky_regular">Regular · order %d</string>
     <string name="sticky_new_customer">New customer</string>
+    <string name="kds_station">Station</string>
+    <string name="kds_station_hint">Which menu categories this screen shows. One screen per station (hot, cold, bar…): each clears its own dishes; a ticket is done when every dish is. Nothing chosen = all.</string>
+    <string name="kds_station_all">All</string>
+    <string name="kds_sold_out">Sold out</string>
+    <string name="kds_sold_out_title">Mark “%s” sold out?</string>
+    <string name="kds_sold_out_hint">The counter, QR and online ordering stop selling it (Uber Eats with the next menu update). Put it back in stock under Products.</string>
+    <string name="kds_sold_out_done">“%s” is sold out</string>
+    <string name="kds_sold_out_failed">“%s” not saved: no connection</string>
+    <string name="kds_cancel">Cancel</string>
     <string name="kds_done">DONE</string>
     <string name="kds_section">Kitchen display</string>
     <string name="kds_settings_hint">Kitchen tickets also go to the kitchen display: another Ourea set to Kitchen display shows them with their time, the cook taps DONE.</string>

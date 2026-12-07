@@ -27,7 +27,10 @@ object KitchenRepository {
         val name: String,
         val quantity: Int = 1,
         val options: List<String> = emptyList(),
-        val note: String? = null
+        val note: String? = null,
+        val product_id: String? = null,
+        /** Filled in by the server from the product (kitchen stations); null = no product / no category. */
+        val category: String? = null
     )
 
     @Serializable data class Ticket(
@@ -50,7 +53,9 @@ object KitchenRepository {
         val created_at: String? = null,
         val done_at: String? = null,
         val done_by: String? = null,
-        val order_id: String? = null
+        val order_id: String? = null,
+        /** Lines already cleared by a station (2026-12-06_kitchen_stations.sql). */
+        val lines_done: List<Int> = emptyList()
     ) {
         val isUber: Boolean get() = platform == "UBER EATS"
     }
@@ -88,12 +93,14 @@ object KitchenRepository {
     @Serializable private data class ReadyParams(val p_after: String?)
     @Serializable private data class BoardParams(val p_done: Int)
     @Serializable private data class SetParams(val p_id: String, val p_done: Boolean, val p_staff_name: String?)
+    @Serializable private data class LinesParams(val p_id: String, val p_lines: List<Int>, val p_done: Boolean, val p_staff_name: String?)
+    @Serializable data class LinesResult(val success: Boolean = false, val message: String? = null, val all_done: Boolean = false)
 
     /** What the screen gets for a ticket: the paper ticket's fields, no prices. */
     fun paramsOf(t: KitchenTicket, ref: String = UUID.randomUUID().toString()): AddParams = AddParams(
         p_ref = ref,
         p_kind = when { t.isOnline -> "ONLINE"; t.isDineIn -> "TABLE"; else -> "COUNTER" },
-        p_lines = t.lines.map { Line(it.name, it.quantity, it.options, it.note?.takeIf { n -> n.isNotBlank() }) },
+        p_lines = t.lines.map { Line(it.name, it.quantity, it.options, it.note?.takeIf { n -> n.isNotBlank() }, it.productId) },
         p_number = t.number,
         p_takeout = t.takeout,
         p_table_name = t.table,
@@ -129,6 +136,11 @@ object KitchenRepository {
     /** Bump (done = true) or recall (false). */
     suspend fun setDone(id: String, done: Boolean, staffName: String?): Boolean =
         call { SupabaseClientProvider.client.postgrest.rpc("kitchen_ticket_set", SetParams(id, done, staffName)).decodeAs<Result>() }?.success == true
+
+    /** A station clears ([done]) or puts back its [lines] of a ticket; all_done = that finished the ticket. Null = not saved. */
+    suspend fun linesDone(id: String, lines: List<Int>, done: Boolean, staffName: String?): LinesResult? =
+        call { SupabaseClientProvider.client.postgrest.rpc("kitchen_lines_done", LinesParams(id, lines, done, staffName)).decodeAs<LinesResult>() }
+            ?.takeIf { it.success }
 
     private suspend fun <T> call(block: suspend () -> T): T? = withContext(Dispatchers.IO) {
         try {

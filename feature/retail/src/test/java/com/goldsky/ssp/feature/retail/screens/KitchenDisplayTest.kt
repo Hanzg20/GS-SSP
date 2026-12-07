@@ -99,6 +99,30 @@ class KitchenDisplayTest {
         assertEquals(90_000L, Kds.averageAgeMs(listOf(60_000L, 120_000L)))
     }
 
+    @Test fun stationsSplitATicket() {
+        val t = Ticket("a", lines = listOf(
+            KitchenRepository.Line("Beef", 1, category = "Hot"),
+            KitchenRepository.Line("Cucumber", 1, category = "Cold"),
+            KitchenRepository.Line("Custom", 2),            // no product: every station
+            KitchenRepository.Line("Rice", 3, category = "Hot")))
+        val hot = setOf("Hot")
+        assertEquals(listOf(0, 2, 3), Kds.shown(t, hot))
+        assertEquals(listOf(0, 1, 2, 3), Kds.shown(t, emptySet()))
+        assertEquals(listOf(1, 2), Kds.mine(t, setOf("Cold")))
+        // Hot cleared 0, 2, 3: nothing left for hot, cold still has its cucumber.
+        val afterHot = t.copy(lines_done = listOf(0, 2, 3))
+        assertTrue(Kds.mine(afterHot, hot).isEmpty())
+        assertEquals(listOf(1), Kds.mine(afterHot, setOf("Cold")))
+        assertEquals(listOf(1), Kds.mine(afterHot, emptySet()))
+        assertEquals(listOf("Cucumber" to 1), Kds.allDay(listOf(afterHot), station = setOf("Cold")))
+        assertEquals(1, Kds.toMake(listOf(afterHot)))
+        // Recall: hot can bring it back (its part done), cold can't (still on its screen).
+        assertEquals(listOf("a"), Kds.recallable(listOf(afterHot), emptyList(), hot).map { it.id })
+        assertTrue(Kds.recallable(listOf(afterHot), emptyList(), setOf("Cold")).isEmpty())
+        // A station with nothing on a ticket never sees it.
+        assertTrue(Kds.shown(Ticket("b", lines = listOf(KitchenRepository.Line("Tea", 1, category = "Bar"))), hot).isEmpty())
+    }
+
     @Test fun allergyNotesStandOut() {
         assertTrue(Kds.isAllergy("ALLERGY: peanuts"))
         assertTrue(Kds.isAllergy("花生过敏"))

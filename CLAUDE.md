@@ -87,7 +87,10 @@ app/ourea      -- Desktop POS, first real build 2026-08-27 (see `docs/system_arc
                   Bump -> counter Ourea's `KitchenReadyBar` ("Ready: T4", polls `kitchen_ready` every 5 s) and, for an online ticket
                   (`kitchen.tickets.order_id`), the order goes READY from the kitchen display (`ArkeOrderRepository.readyById`).
                   Kitchen display look (2026-12-05, owner): sticky notes on a cork board (replaced the glass-ui v2 Night look the same
-                  day): paper = ticket kind, pin + a pen ring of time left to 10 min green / amber / red, LATE stamp, strike a line by tapping it, "DONE · 6"; "All day" list (stays up on screens >= 1000 dp) under three numbers: to make / late / average wait (2026-12-06, after the 胖达 reference).
+                  day): paper = ticket kind, pin + a pen ring of time left to 10 min green / amber / red, LATE stamp, strike a line by tapping it, "DONE · 6"; "All day" list (stays up on screens >= 1000 dp) under three numbers: to make / late / average wait (2026-12-06, after the 胖达 reference). Stations (2026-12-06): Settings > Kitchen display > Station = the menu categories
+                  (`products.attributes.category`) a screen shows (none = all, the pass); each clears its own lines (`kitchen.tickets.lines_done`,
+                  `kitchen_lines_done`), the ticket is done -- online order READY -- when every line is; lines carry `product_id`, a line without
+                  a category shows on every station (`docs/migrations/2026-12-06_kitchen_stations.sql`). Hold a line = sold out (stock COUNT 0).
                   No printer -> PDF (2026-12-05): `PdfPrinter` (core/data) draws what would print (receipts, kitchen tickets, bills,
                   reports; double size / height / bold kept) on an 80 mm page in the app's `files/prints`; on when no network printer
                   is set (Ourea defaults it on) and as the fallback when the network printer doesn't answer ("PRINTER OFFLINE" on top).

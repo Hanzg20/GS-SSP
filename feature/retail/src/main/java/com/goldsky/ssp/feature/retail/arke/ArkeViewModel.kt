@@ -203,7 +203,7 @@ class ArkeViewModel : ViewModel() {
             number = o.pickup_code?.drop(1)?.toIntOrNull() ?: 0,
             takeout = true,
             note = o.note ?: "",
-            lines = o.items.map { KitchenLine(it.name, it.quantity, it.options, it.note) },
+            lines = o.items.map { KitchenLine(it.name, it.quantity, it.options, it.note, it.product_id) },
             staffName = staffName,
             onlineCode = o.pickup_code ?: "A?",
             customer = o.customer_name.takeIf { it.isNotBlank() },

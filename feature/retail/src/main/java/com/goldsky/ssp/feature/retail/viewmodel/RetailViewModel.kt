@@ -265,7 +265,7 @@ class RetailViewModel : ViewModel() {
             number = number,
             takeout = takeout,
             note = orderNote,
-            lines = _cart.map { item -> com.goldsky.ssp.model.KitchenLine(item.product.name, item.quantity, item.selectedModifiers.map { it.name }) },
+            lines = _cart.map { item -> com.goldsky.ssp.model.KitchenLine(item.product.name, item.quantity, item.selectedModifiers.map { it.name }, productId = item.product.id) },
             staffName = staffName
         )
     }

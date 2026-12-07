@@ -1,7 +1,11 @@
 package com.goldsky.ssp.model
 
 /** One dish for the kitchen: options (and a note) on their own lines under it. */
-data class KitchenLine(val name: String, val quantity: Int, val options: List<String>, val note: String? = null)
+data class KitchenLine(
+    val name: String, val quantity: Int, val options: List<String>, val note: String? = null,
+    /** The dish's product: the kitchen display finds its station (category) and can mark it sold out. */
+    val productId: String? = null
+)
 
 /**
  * An order as the kitchen (and the customer's receipt) sees it. Quick-service:

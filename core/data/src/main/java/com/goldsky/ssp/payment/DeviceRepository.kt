@@ -68,6 +68,7 @@ object DeviceRepository {
     private const val KEY_KITCHEN_PAPER = "kitchen_paper"
     private const val KEY_PDF_PRINTER = "pdf_printer"
     private const val KEY_KITCHEN_DISPLAY = "kitchen_display"
+    private const val KEY_KITCHEN_STATION = "kitchen_station"
     private const val KEY_RECEIPT_PRINTER = "receipt_printer"
     private const val KEY_DRAWER_PRINTER = "drawer_printer"
     private const val KEY_SCAN_SITE = "scan_site_url"
@@ -254,6 +255,10 @@ object DeviceRepository {
     /** This terminal is the kitchen display (Ourea opens on the tickets, no sign-in). */
     fun isKitchenDisplay(): Boolean = prefs()?.getBoolean(KEY_KITCHEN_DISPLAY, false) ?: false
     fun persistKitchenDisplay(on: Boolean) { prefs()?.edit()?.putBoolean(KEY_KITCHEN_DISPLAY, on)?.commit() }
+
+    /** Kitchen station: the menu categories this kitchen display shows; empty = all (the only screen / the pass). */
+    fun getKitchenStation(): Set<String> = prefs()?.getStringSet(KEY_KITCHEN_STATION, null)?.toSet() ?: emptySet()
+    fun persistKitchenStation(categories: Set<String>) { prefs()?.edit()?.putStringSet(KEY_KITCHEN_STATION, categories)?.apply() }
 
     /** "host" or "host:port" of the receipt printer the cash drawer is plugged into (ESC/POS); null = no drawer. */
     fun getDrawerPrinter(): String? = prefs()?.getString(KEY_DRAWER_PRINTER, null)?.trim()?.ifBlank { null }

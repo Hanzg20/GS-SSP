@@ -198,7 +198,7 @@ class DineViewModel : ViewModel() {
             if (r.ok && round != null) {
                 val ticket = KitchenTicket(
                     number = c.check.check_no, takeout = false, note = roundNote,
-                    lines = lines.map { KitchenLine(it.name, it.quantity, it.options) },
+                    lines = lines.map { KitchenLine(it.name, it.quantity, it.options, productId = it.productId) },
                     staffName = staffName, table = c.table?.name ?: "?", round = round, guests = c.check.guests
                 )
                 withContext(Dispatchers.IO) {
@@ -228,7 +228,7 @@ class DineViewModel : ViewModel() {
                 else -> withContext(Dispatchers.IO) {
                     val ticket = KitchenTicket(
                         number = r.check_no, takeout = false, note = listOfNotNull("扫码 QR", r.note).joinToString(" · "),
-                        lines = r.items.map { KitchenLine(it.name, it.quantity, it.options, it.note) },
+                        lines = r.items.map { KitchenLine(it.name, it.quantity, it.options, it.note, it.product_id) },
                         staffName = staffName, table = r.table_name, round = r.round, guests = r.guests
                     )
                     ReceiptPrinterManager.printKitchenTicket(context, ticket, DeviceRepository.getPersistedHardwareVendor())
@@ -254,7 +254,7 @@ class DineViewModel : ViewModel() {
             withContext(Dispatchers.IO) {
                 val ticket = KitchenTicket(
                     number = r.check_no, takeout = false, note = listOfNotNull("扫码 QR", r.note).joinToString(" · "),
-                    lines = r.items.map { KitchenLine(it.name, it.quantity, it.options, it.note) },
+                    lines = r.items.map { KitchenLine(it.name, it.quantity, it.options, it.note, it.product_id) },
                     staffName = order.approved_by, table = r.table_name, round = r.round, guests = r.guests
                 )
                 ReceiptPrinterManager.printKitchenTicket(context, ticket, DeviceRepository.getPersistedHardwareVendor())

@@ -655,6 +655,15 @@
     <string name="sticky_over">超时</string>
     <string name="sticky_regular">老客 · 第 %d 单</string>
     <string name="sticky_new_customer">新客</string>
+    <string name="kds_station">工位</string>
+    <string name="kds_station_hint">这块屏只显示哪些菜品分类。一个工位一块屏（热菜、凉菜、水吧…），各自出各自的菜，整单的菜都出了才算完成。不选 = 全部。</string>
+    <string name="kds_station_all">全部</string>
+    <string name="kds_sold_out">售罄</string>
+    <string name="kds_sold_out_title">把「%s」标为售罄？</string>
+    <string name="kds_sold_out_hint">收银、扫码点餐和线上点餐会停卖（Uber Eats 在下次推送菜单时同步）。到货后在「商品」里改回库存。</string>
+    <string name="kds_sold_out_done">「%s」已标售罄</string>
+    <string name="kds_sold_out_failed">「%s」没保存：网络不通</string>
+    <string name="kds_cancel">取消</string>
     <string name="kds_done">出餐</string>
     <string name="kds_section">厨房屏</string>
     <string name="kds_settings_hint">厨房单同时发到厨房屏：另一台设成厨房屏的 Ourea 显示每张单和等了多久，厨师做好点“出餐”。</string>
