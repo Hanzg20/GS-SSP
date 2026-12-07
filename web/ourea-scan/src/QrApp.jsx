@@ -93,6 +93,7 @@ export default function QrApp({ token }) {
   useEffect(() => {
     if (state !== 'paying' || !session || !window.checkout) return
     mountNuvei(session, T, {
+      label: info?.store,
       onApproved: () => watch(session.id),
       onCancelled: async () => { await pay({ action: 'cancel', token, id: session.id }); again() },
     })

@@ -37,7 +37,15 @@ export function loadNuvei() {
  * Nuvei's card form into #nuvei-checkout for an opened session ({session_token, env, merchant_id, ...}).
  * onApproved / onCancelled; a decline is shown by Nuvei's own form, which lets the customer try another card.
  */
-export function mountNuvei(session, T, { onApproved, onCancelled }) {
+/*
+ * Card + Apple Pay + Google Pay. The wallets show only where Nuvei has turned them on for the store's
+ * account (Apple Pay also needs this site's domain verified with Apple) and on a phone that has them;
+ * elsewhere the page is card only, as before. The Nuvei sandbox account offered no wallets (2026-12-07,
+ * getMerchantPaymentMethods: cards, PayPal, Interac and bank methods only).
+ */
+const WALLETS = ['ppp_ApplePay', 'ppp_GooglePay']
+
+export function mountNuvei(session, T, { onApproved, onCancelled, label }) {
   window.checkout({
     sessionToken: session.session_token,
     env: session.env,
@@ -49,7 +57,11 @@ export function mountNuvei(session, T, { onApproved, onCancelled }) {
     locale: T.nuveiLocale,
     email: session.email,
     billingAddress: { country: session.country, email: session.email },
-    pmWhitelist: ['cc_card'],
+    pmWhitelist: ['cc_card', ...WALLETS],
+    apmConfig: {
+      applePay: { buttonType: 'buy', buttonStyle: 'black', buttonLocation: 'onTop', companyName: label || 'GoldSky' },
+      GooglePay: { buttonType: 'buy', buttonColor: 'black', buttonLocation: 'onTop', merchantName: label || 'GoldSky' },
+    },
     renderTo: '#nuvei-checkout',
     onResult: (res) => {
       const status = String(res?.result || res?.transactionStatus || '').toUpperCase()
