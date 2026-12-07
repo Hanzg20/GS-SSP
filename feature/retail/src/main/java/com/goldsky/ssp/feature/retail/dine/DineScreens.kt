@@ -589,11 +589,11 @@ fun ScanOrdersDialog(
                         }
                         Text(stringResource(R.string.scan_total, money(o.subtotal_cents + o.tax_cents)), fontWeight = FontWeight.Bold, color = S.Ink, modifier = Modifier.padding(top = 6.dp))
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            com.goldsky.ssp.feature.retail.sticky.NoteButton(stringResource(R.string.scan_reject), { rejecting = o }, Modifier.weight(1f),
-                                S.StampRed, com.goldsky.ssp.feature.retail.sticky.NoteButtonKind.Pen, enabled = !busy, seed = o.id + "r")
-                            com.goldsky.ssp.feature.retail.sticky.NoteButton(stringResource(R.string.scan_accept), { onAccept(o) }, Modifier.weight(1.5f),
-                                S.Ink, enabled = !busy, seed = o.id + "a")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                            com.goldsky.ssp.feature.retail.sticky.NoteButton(stringResource(R.string.scan_reject), { rejecting = o },
+                                ink = S.StampRed, kind = com.goldsky.ssp.feature.retail.sticky.NoteButtonKind.Pen, enabled = !busy, seed = o.id + "r")
+                            com.goldsky.ssp.feature.retail.sticky.NoteButton(stringResource(R.string.scan_accept), { onAccept(o) },
+                                ink = S.Ink, enabled = !busy, seed = o.id + "a")
                         }
                     }
                 }

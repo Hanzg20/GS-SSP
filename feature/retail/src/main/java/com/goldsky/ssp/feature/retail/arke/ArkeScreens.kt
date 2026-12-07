@@ -221,26 +221,26 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
             Lane(stringResource(R.string.arke_col_new), Gold, by[ArkeOrderRepository.NEW].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = if (o.isUber) ({ vm.reprint(context, o, staffName) }) else null, pin = Sticky.PinRed, slap = o.id in arrived) {
                     if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
-                    NoteButton(stringResource(R.string.arke_accept), { accepting = o }, Modifier.weight(1f), Sticky.Ink, enabled = vm.busyId == null, seed = o.id + "a")
                     NoteButton(stringResource(R.string.arke_reject), { rejecting = o }, ink = Sticky.StampRed, kind = NoteButtonKind.Pen, enabled = vm.busyId == null, seed = o.id + "r")
+                    NoteButton(stringResource(R.string.arke_accept), { accepting = o }, ink = Sticky.Ink, enabled = vm.busyId == null, seed = o.id + "a")
                 }
             }
             Lane(stringResource(R.string.arke_col_preparing), Sky, by[ArkeOrderRepository.ACCEPTED].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }, pin = Sticky.PinBlue, slap = o.id in arrived) {
                     if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
-                    NoteButton(stringResource(R.string.arke_ready), { vm.ready(context, o, staffName) }, Modifier.weight(1f), Sticky.InkBlue, enabled = vm.busyId == null, seed = o.id + "y")
                     NoteButton(stringResource(R.string.arke_reject), { rejecting = o }, ink = Sticky.StampRed, kind = NoteButtonKind.Pen, enabled = vm.busyId == null, seed = o.id + "r")
+                    NoteButton(stringResource(R.string.arke_ready), { vm.ready(context, o, staffName) }, ink = Sticky.InkBlue, enabled = vm.busyId == null, seed = o.id + "y")
                 }
             }
             Lane(stringResource(R.string.arke_col_ready), Green, by[ArkeOrderRepository.READY].orEmpty(), Modifier.weight(1f)) { o ->
                 OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }, pin = Sticky.PinGreen) {
                     if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
                     if (o.isDelivery) {
-                        NoteButton(stringResource(R.string.arke_out), { vm.out(context, o, staffName) }, Modifier.weight(1f), Sticky.InkPurple,
-                            enabled = vm.busyId == null, icon = Icons.Default.DeliveryDining, seed = o.id + "o")
                         NoteButton(stringResource(R.string.arke_reject), { rejecting = o }, ink = Sticky.StampRed, kind = NoteButtonKind.Pen, enabled = vm.busyId == null, seed = o.id + "r")
+                        NoteButton(stringResource(R.string.arke_out), { vm.out(context, o, staffName) }, ink = Sticky.InkPurple,
+                            enabled = vm.busyId == null, icon = Icons.Default.DeliveryDining, seed = o.id + "o")
                     } else {
-                        NoteButton(stringResource(R.string.arke_picked_up), { vm.pickedUp(context, o, staffName) }, Modifier.weight(1f), Sticky.InkGreen,
+                        NoteButton(stringResource(R.string.arke_picked_up), { vm.pickedUp(context, o, staffName) }, ink = Sticky.InkGreen,
                             enabled = vm.busyId == null, seed = o.id + "p")
                     }
                 }
@@ -249,9 +249,9 @@ fun ArkeOrdersScreen(vm: ArkeViewModel, staffName: String?, onDark: Boolean = fa
                 Lane(stringResource(R.string.arke_col_out), Purple, by[ArkeOrderRepository.OUT_FOR_DELIVERY].orEmpty(), Modifier.weight(1f)) { o ->
                     OrderCard(o, vm.busyId == o.id, onReprint = { vm.reprint(context, o, staffName) }, pin = Sticky.PinPurple) {
                         if (o.uberDone) { CloseFinished(vm, o, staffName); return@OrderCard }
-                        NoteButton(stringResource(R.string.arke_delivered), { vm.delivered(context, o, staffName) }, Modifier.weight(1f), Sticky.InkGreen,
-                            enabled = vm.busyId == null, seed = o.id + "d")
                         NoteButton(stringResource(R.string.arke_back), { bringingBack = o }, ink = Sticky.Ink, kind = NoteButtonKind.Pen, enabled = vm.busyId == null, seed = o.id + "b")
+                        NoteButton(stringResource(R.string.arke_delivered), { vm.delivered(context, o, staffName) }, ink = Sticky.InkGreen,
+                            enabled = vm.busyId == null, seed = o.id + "d")
                     }
                 }
             }
@@ -418,7 +418,7 @@ private fun Lane(title: String, color: Color, orders: List<Order>, modifier: Mod
 @Composable
 private fun RowScope.CloseFinished(vm: ArkeViewModel, o: Order, staffName: String?) {
     val context = LocalContext.current
-    NoteButton(stringResource(R.string.arke_uber_close), { vm.pickedUp(context, o, staffName) }, Modifier.weight(1f), Sticky.InkGreen,
+    NoteButton(stringResource(R.string.arke_uber_close), { vm.pickedUp(context, o, staffName) }, ink = Sticky.InkGreen,
         enabled = vm.busyId == null, seed = o.id + "c")
 }
 
@@ -614,7 +614,7 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, pin: Co
             }
             Spacer(Modifier.height(6.dp))
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically, content = actions)
         }
     }
 }
