@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -62,6 +64,10 @@ object Sticky {
     val Ink = Color(0xFF2B2B2B)
     val InkSoft = Color(0xFF5B5B57)
     val StampRed = Color(0xFFC62828)
+    /** Marker inks for the buttons drawn on a note (same hues as the pins, darker, as ink on paper). */
+    val InkBlue = Color(0xFF1C5DA8)
+    val InkGreen = Color(0xFF2B7A34)
+    val InkPurple = Color(0xFF6B3FA0)
     /** Marker-hand order codes ("A12"): the system's cursive face, no font to ship. */
     val Hand = FontFamily.Cursive
 
@@ -342,7 +348,7 @@ fun CountdownRing(minutesLeft: Int, fraction: Float, ink: Color, label: String, 
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, color = ink, fontSize = (size.value * 0.17f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.19f).sp)
-            Text(if (over) "+${-minutesLeft}'" else "$minutesLeft'", color = ink, fontSize = (size.value * 0.34f).sp,
+            Text(if (over) "+${minOf(-minutesLeft, 99)}'" else "${minOf(minutesLeft, 99)}'", color = ink, fontSize = (size.value * 0.34f).sp,
                 fontWeight = FontWeight.Bold, fontFamily = Sticky.Hand, lineHeight = (size.value * 0.36f).sp)
         }
     }
@@ -364,5 +370,116 @@ fun RegularMark(orders: Int, regularText: String, newText: String, modifier: Mod
     val ink = if (regular) Color(0xFF8A5A00) else Color(0xFF2E7D32)
     Box(modifier.clip(RoundedCornerShape(4.dp)).background(ink.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp)) {
         Text(if (regular) regularText else newText, color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** How a button is drawn on the paper. */
+enum class NoteButtonKind {
+    /** The main action: a box filled in with a marker (white words). */
+    Marker,
+    /** A second action: a box drawn round the words in pen. */
+    Pen,
+    /** A small action: the words underlined by hand. */
+    Link
+}
+
+/**
+ * A button drawn on a note (owner 2026-12-06: Material buttons looked pasted onto the paper): a hand-drawn box --
+ * edges a little bowed, corners not quite alike, a hair crooked, all fixed by [seed] so it never wobbles between
+ * refreshes -- filled with marker streaks ([NoteButtonKind.Marker]), drawn round in pen ([NoteButtonKind.Pen]) or
+ * underlined ([NoteButtonKind.Link]). Pressed, it sinks a little into the paper. Still 48 dp tall to hit.
+ */
+@Composable
+fun NoteButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    ink: Color = Sticky.Ink,
+    kind: NoteButtonKind = NoteButtonKind.Marker,
+    enabled: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
+    seed: String = text
+) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val sink by animateFloatAsState(if (pressed) 0.96f else 1f, label = "sink")
+    val p = remember(seed) { Random(seed.hashCode()).let { r -> FloatArray(10) { r.nextFloat() } } }
+    val tilt = (p[9] - 0.5f) * 1.4f
+    val words = if (kind == NoteButtonKind.Marker) Color.White else ink
+    Box(
+        modifier
+            .heightIn(min = if (kind == NoteButtonKind.Link) 40.dp else 48.dp)
+            .graphicsLayer { scaleX = sink; scaleY = sink; rotationZ = tilt; alpha = if (enabled) 1f else 0.38f }
+            .drawBehind {
+                val u = 1.dp.toPx()
+                when (kind) {
+                    NoteButtonKind.Marker -> {
+                        val path = handBox(size, p, u)
+                        drawPath(path, if (pressed) ink else ink.copy(alpha = 0.93f))
+                        // Marker strokes: faint darker bands across, a lighter one near the top.
+                        clipPath(path) {
+                            for (k in 0 until 5) {
+                                val y = size.height * (0.14f + 0.18f * k)
+                                drawLine(Color.Black.copy(alpha = 0.07f), Offset(0f, y), Offset(size.width, y + (p[k % 4] - 0.5f) * u * 4f), strokeWidth = u * 3f)
+                            }
+                            drawLine(Color.White.copy(alpha = 0.10f), Offset(0f, size.height * 0.2f), Offset(size.width, size.height * 0.16f), strokeWidth = u * 2f)
+                        }
+                        // Marker pools a little at its edges.
+                        drawPath(path, Color.Black.copy(alpha = 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.4f))
+                    }
+                    NoteButtonKind.Pen -> {
+                        val path = handBox(size, p, u)
+                        drawPath(path, ink.copy(alpha = if (pressed) 0.10f else 0.04f))
+                        drawPath(path, ink.copy(alpha = 0.85f), style = androidx.compose.ui.graphics.drawscope.Stroke(u * 2f, cap = StrokeCap.Round))
+                        // A second, lighter pass a hair off: drawn by hand, not by a ruler.
+                        withTransform({ translate(u * 0.9f, u * 0.7f) }) {
+                            drawPath(handBox(size, FloatArray(10) { 1f - p[it] }, u), ink.copy(alpha = 0.30f),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.1f, cap = StrokeCap.Round))
+                        }
+                    }
+                    NoteButtonKind.Link -> {
+                        val y = size.height - u * 9f
+                        val line = Path().apply {
+                            moveTo(u * 10f, y + (p[0] - 0.5f) * u * 2f)
+                            quadraticBezierTo(size.width / 2, y + (p[1] - 0.5f) * u * 5f, size.width - u * 10f, y + (p[2] - 0.5f) * u * 2f)
+                        }
+                        drawPath(line, ink.copy(alpha = if (pressed) 1f else 0.7f), style = androidx.compose.ui.graphics.drawscope.Stroke(u * 1.6f, cap = StrokeCap.Round))
+                    }
+                }
+            }
+            .clickable(interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = if (kind == NoteButtonKind.Link) 10.dp else 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                androidx.compose.material3.Icon(icon, null, tint = words, modifier = Modifier.size((fontSize.value + 4).dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, color = words, fontSize = fontSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A hand-drawn box inside [s]: each corner its own radius, each edge bowed a little (from [p], 10 numbers 0..1). */
+private fun handBox(s: Size, p: FloatArray, u: Float): Path {
+    val inset = u * 2f
+    val l = inset; val t = inset; val r = s.width - inset; val b = s.height - inset
+    val maxR = (b - t) / 2.2f
+    val rad = FloatArray(4) { minOf(u * (8f + p[it] * 7f), maxR) }
+    fun bow(i: Int, k: Float) = (p[4 + i] - 0.5f) * u * k
+    return Path().apply {
+        moveTo(l + rad[0], t + bow(0, 1.2f))
+        quadraticBezierTo((l + r) / 2, t + bow(1, 3f), r - rad[1], t + bow(2, 1.2f))
+        quadraticBezierTo(r, t, r + bow(3, 1f), t + rad[1])
+        quadraticBezierTo(r + bow(4, 2.4f), (t + b) / 2, r, b - rad[2])
+        quadraticBezierTo(r, b, r - rad[2], b + bow(5, 1f))
+        quadraticBezierTo((l + r) / 2, b + bow(1, -3f), l + rad[3], b)
+        quadraticBezierTo(l, b, l + bow(2, 1f), b - rad[3])
+        quadraticBezierTo(l + bow(0, -2.4f), (t + b) / 2, l, t + rad[0])
+        quadraticBezierTo(l, t, l + rad[0], t + bow(0, 1.2f))
+        close()
     }
 }

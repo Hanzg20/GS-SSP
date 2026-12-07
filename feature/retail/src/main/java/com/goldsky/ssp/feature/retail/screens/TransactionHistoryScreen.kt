@@ -480,8 +480,7 @@ private fun SaleNoteBody(o: OrderEntity, onDetails: () -> Unit) {
     if (o.refundedCents > 0) line(stringResource(R.string.retail_refunded_so_far), "-" + money(o.refundedCents), false)
     Text(o.ecrRefNum, color = S.InkSoft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     Spacer(Modifier.height(8.dp))
-    OutlinedButton(onClick = onDetails, border = androidx.compose.foundation.BorderStroke(1.dp, S.Ink.copy(alpha = 0.5f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = S.Ink)) {
-        Text(stringResource(if (refundable(o) || partlyRefundable(o)) R.string.retail_notes_refund_details else R.string.retail_notes_details), fontWeight = FontWeight.Bold)
-    }
+    com.goldsky.ssp.feature.retail.sticky.NoteButton(
+        stringResource(if (refundable(o) || partlyRefundable(o)) R.string.retail_notes_refund_details else R.string.retail_notes_details),
+        onDetails, ink = S.Ink, kind = com.goldsky.ssp.feature.retail.sticky.NoteButtonKind.Pen, seed = o.ecrRefNum)
 }

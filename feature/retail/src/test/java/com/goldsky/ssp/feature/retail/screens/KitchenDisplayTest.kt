@@ -88,6 +88,11 @@ class KitchenDisplayTest {
         assertEquals(listOf("Noodle" to 1, "Noodle + Spicy" to 1, "Rice" to 1), Kds.allDay(open, mapOf("a" to setOf(0))))
     }
 
+    @Test fun shortClockPastAnHour() {
+        assertEquals("7:38", Kds.shortClock(458_000))
+        assertEquals("1h40", Kds.shortClock(100 * 60_000L + 30_000))
+    }
+
     @Test fun sideColumnNumbers() {
         val open = listOf(
             Ticket("a", lines = listOf(KitchenRepository.Line("Rice", 2), KitchenRepository.Line("Noodle", 1))),

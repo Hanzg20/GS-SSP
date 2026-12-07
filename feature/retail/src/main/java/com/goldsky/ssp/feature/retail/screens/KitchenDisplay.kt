@@ -83,6 +83,12 @@ object Kds {
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
+    /** "7:38" under an hour, "1h40" from one (fits the side column's narrow number). */
+    fun shortClock(ageMs: Long): String {
+        val m = ageMs.coerceAtLeast(0) / 60_000
+        return if (m >= 60) "%dh%02d".format(m / 60, m % 60) else clock(ageMs)
+    }
+
     /** Tickets that weren't there last time; nothing on the first read (no chime for what was already waiting). */
     fun arrived(before: Set<String>?, open: List<Ticket>): List<Ticket> =
         if (before == null) emptyList() else open.filter { it.id !in before }
@@ -539,7 +545,7 @@ private fun KdsAllDayPanel(rows: List<Pair<String, Int>>, toMake: Int, late: Int
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             KdsStat("$toMake", stringResource(R.string.kds_stat_todo), S.Ink, Modifier.weight(1f))
             KdsStat("$late", stringResource(R.string.kds_stat_late), if (late > 0) InkLate else S.Ink, Modifier.weight(1f))
-            KdsStat(Kds.clock(avgMs), stringResource(R.string.kds_stat_avg), levelInk(Kds.level(avgMs)), Modifier.weight(1.2f))
+            KdsStat(Kds.shortClock(avgMs), stringResource(R.string.kds_stat_avg), levelInk(Kds.level(avgMs)), Modifier.weight(1.2f))
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(S.Ink.copy(alpha = 0.25f)))
         Spacer(Modifier.height(8.dp))
@@ -687,20 +693,13 @@ private fun KdsTicketCard(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(50)).background(S.Ink).clickable(onClick = onDone),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                // "DONE · 6": how many portions this button says are made.
-                Text(stringResource(R.string.kds_done_n, mine.sumOf { t.lines[it].quantity }), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                val struckMine = mine.count { it in struck }
-                if (struckMine > 0 && struckMine < mine.size) {
-                    Spacer(Modifier.width(10.dp))
-                    Text("$struckMine/${mine.size}", fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.SemiBold)
-                }
-            }
+            // "DONE · 6" in marker on the paper (how many portions it clears; "2/3" when some lines are struck).
+            val struckMine = mine.count { it in struck }
+            com.goldsky.ssp.feature.retail.sticky.NoteButton(
+                stringResource(R.string.kds_done_n, mine.sumOf { t.lines[it].quantity }) +
+                    (if (struckMine > 0 && struckMine < mine.size) "  ($struckMine/${mine.size})" else ""),
+                onDone, Modifier.fillMaxWidth().height(58.dp), S.Ink, icon = Icons.Default.Check, fontSize = 21.sp, seed = t.id
+            )
         }
     }
 }
