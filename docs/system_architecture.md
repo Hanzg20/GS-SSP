@@ -3,6 +3,13 @@
 > [!NOTE]
 > **版本号说明**: 本文档实际由两条独立演进线合并而成（CMP/Supabase 后端的 RLS 修复线，与 Android HAL/产品线的架构演进线），两条线各自独立递增版本号，合并后出现了 `v2.23`/`v2.24`/`v2.27` 各被使用两次、且部分条目未按日期严格排序的情况（例如 `v2.27 (2026-08-20)` 实际是全文最新的一次修改，却排在 `v2.28 (2026-08-09)` 之后）。**版本号不是可靠的时间/依赖排序依据，请以每条目标题里的日期为准**；正文中散落的 `[v2.1]` 等内联标记同理，指的是该版本条目引入的变更，不代表这是当前最新状态。
 
+### v2.71 (2026-12-07) — Aegis QR：手机扫码付款、无刷卡终端（设计）(Aegis QR Design)
+
+*   **方向**（店主 2026-12-07）：对标 WeVend PayQR，做一款不用刷卡终端的低价产品：机器里装 ESP32 控制板、贴固定二维码，顾客手机付款（Nuvei 线上收款，不含 Interac），服务器确认后下发启动命令，控制板发脉冲；20 秒内没回报自动撤销。架构见 §25，草案与待定事项 `docs/qr_box_design.md`。
+*   **名称**：**Aegis QR**（店主 2026-12-07 定），Aegis 系列的一员，已写入 CLAUDE.md。机器里那块硬件叫"Aegis QR 扫码盒"；技术标识沿用 `qrbox`（schema、函数、`vertical_type = 'QRBOX'`）。
+*   **硬件 = EdgeNexus**（店主 2026-12-07 确认）：扫码盒用 GoldSky 自己的 EdgeNexus 网关（`C:\workspace\gs-EdgeNexus`，ESP32-S3 固件，§18），不另买继电器板、不从头写固件；固件加一个 Aegis QR 模式（§25.8）。
+*   **第 1 期已做（2026-12-07）**：迁移 `2026-12-07_aegis_qr.sql` + `_abandoned.sql`（已应用）；`qrbox-pay` / `qrbox-pay-dmn` / `qrbox-link` / `qrbox-sweep`（已部署，pg_cron 每 10 秒）；顾客页 `web/ourea-scan` `?q=`（`QrApp.jsx`，四种语言）；模拟盒子 `tools/qrbox-sim`；Cael「Aegis QR」页（gs-ssp-cmp 310f58a）。验证：Nuvei 沙箱真付款 $2 → 盒子 0.3 秒回报已启动；盒子不回报 → 20 秒后 Nuvei 撤销（VOIDED），页面显示未扣款；顾客没付完就走 → 6 分钟后问 Nuvei、标为未付；21 项状态检查（`tools/qrbox-sim/state-test.sql`，全部回滚）通过。未做：EdgeNexus 固件（第 2 期）、Apple Pay / Google Pay（Simply Connect 目前只开 `cc_card`）。
+
 ### v2.70 (2026-11-17) — Uber Eats 订单进 Ourea：第 1–2 步连通与收单 (Uber Eats Marketplace Orders into Ourea, Steps 1–2)
 
 *   **方向**（店主 2026-11-17）：先接 Uber Eats 外卖平台（顾客在 Uber Eats App 下单，订单进店里的 Ourea）；Uber Direct（Arke 配送单叫 Uber 骑手）以后再做。设计与分步见 `docs/uber_eats_design.md`，架构见 §23.4。
@@ -1646,3 +1653,78 @@ Uber ─(orders.cancel / orders.failure)─> online_uber_order_cancel → CANCEL
 *   **响应式**：≥1280px 左栏带文字；768–1279px 只显示图标、悬停展开；手机底部玻璃标签栏 +「更多」抽屉。左栏可收成图标，记在 `cael.rail.collapsed`。
 *   **内容页**：shadcn 变量映射到 glass 日间配色，Card 是白色圆角卡片，Button 是胶囊。
 *   **约束**：只有日间模式（店主）；不要给 `.gl-rail` 设 `position`（会盖掉 Tailwind 的 `fixed`，内容被推下约 1000px）；品牌文字加 `translate="no"`（Chrome 会把 "GoldSky Cael" 翻成中文）。
+
+## 25. Aegis QR：手机扫码付款、无刷卡终端 (Aegis QR — Phone Pay without a Card Terminal, 2026-12-07)
+
+名称 Aegis QR（店主 2026-12-07 定），硬件称"扫码盒"，技术标识 `qrbox`。对标 WeVend PayQR：机器里装一块便宜的控制板，机器上贴一张固定二维码，顾客用手机付款，控制板发脉冲启动机器。设计草案与待定事项：`docs/qr_box_design.md`。**状态：第 1 期（云端、网页、模拟器、Cael）已做并在沙箱测过（v2.71）；EdgeNexus 固件未做。**
+
+### 25.1 定位与范围
+*   **低价入门**：给不买刷卡终端的小运营商，或给已有投币机加一种付款方式。
+*   **付款方式**：Nuvei 线上收款（Simply Connect）：信用卡、Visa/Mastercard 借记卡、Apple Pay、Google Pay。**不支持 Interac 借记卡**，所以替代不了刷卡终端。
+*   **机器**：先做脉冲启动（洗车位、吸尘、充气、洗衣机投币口、按摩椅、摇摇车）；MDB 售货机放第 4 期。
+*   **与现有 Aegis 终端的"手机付"不是一回事**：终端付款页显示二维码那条路（`create-qr-session`，`platform_settings.qr_payment_live = false`，`docs/migrations/2026-10-06_qr_payment_guard.sql`）仍未上线，另行处理。
+
+### 25.2 组成
+| 部分 | 内容 |
+|---|---|
+| 扫码盒 | **GoldSky EdgeNexus**（§18，`gs-EdgeNexus`）：ESP32-S3（ESP-IDF / FreeRTOS），3 路继电器，2 路光耦隔离输入（可接"机器在运行"），0.96" OLED，按键，看门狗；12 V 供电。目前只有 Wi-Fi，4G 版待加（北美认证的 LTE Cat-1，型号待定）。外壳 IP54–65、户外低温要验证。固件加 Aegis QR 模式（§25.8）；本地不存付款数据 |
+| 顾客页面 | `web/ourea-scan` 入口 `?q=<qr_token>`（`QrApp.jsx`、`qr-i18n.js`）：机器名 + 大套餐按钮（Aegis 风格，大字粗体），离线 / 忙时不让付，Simply Connect 付款（目前只开信用卡，Apple Pay / Google Pay 待在 Nuvei 开通），启动后倒计时；zh/en/fr/ar。Nuvei 表单在同一页面不能二次挂载，所以"再买一次 / 换一个"刷新页面 |
+| Edge Functions | `qrbox-pay`（不登录，`qr_token` 当凭证：`info` / `open` / `confirm` / `cancel`）；`qrbox-pay-dmn`（Nuvei 通知，验签）；`qrbox-link`（扫码盒：`hello` / `poll` / `ack`，HMAC）；`qrbox-sweep`（定时：超时撤销、离线告警） |
+| 数据 | schema `qrbox`，只经 `public.qrbox_*` / `cmp_qrbox_*` RPC：`qrbox.boxes`（`device_sn`、`qr_token`、`link_key`、脉冲设置、可卖套餐、固件版本、`last_seen`）、`qrbox.payments`（状态机 + Nuvei `session_token` / `order_id` / `transaction_id` + 撤销记录；启动命令就是付款单本身，不另设命令表；同一台机器同时只能有一笔 PAID/SENT，唯一索引保证）。盒子同时登记在 `public.devices`（`vertical_type = 'QRBOX'`，新列记得 GRANT SELECT）；套餐用 `public.products`（`vertical_type = 'QRBOX'`，`attributes.pulses / minutes / output`） |
+| Cael | 设备列表新类型 Aegis QR（在线、固件、最后心跳）；每台脉冲设置与打印二维码；套餐沿用产品编辑；交易进交易监控与日报；测试模拟器新增"扫码盒"一类（§22） |
+| 收款账户 | 门店自己的 `merchant_acquirer_accounts`（与 Scan / Arke 相同） |
+
+复用：`_shared/nuvei-checkout.ts`（`openOrder` / `getPaymentStatus` / `verifyDmn` / `voidOrRefund`）、`scan-pay` / `scan-pay-dmn` / `arke-sweep` 的结构、Wash 的脉冲参数、`tools/flex-controller-sim` 的写法（新写 `tools/qrbox-sim`）、Wash VIP / 优惠券（第 3 期余额）。
+
+### 25.3 一笔付款
+```
+顾客手机 ─扫码─> ourea-scan ?q= ─open/confirm─> qrbox-pay ─> Nuvei
+                                         qrbox-pay-dmn <─DMN─┘
+                                               │ PAID → 写启动命令
+扫码盒 ─poll(每 3 秒)─> qrbox-link ─带回命令─> 发脉冲 ─ack─> STARTED
+qrbox-sweep：PAID/SENT 20 秒内无 ack → Nuvei 撤销 → VOIDED
+```
+| 状态 | 条件 |
+|---|---|
+| OPEN | 选了套餐，Nuvei 开好单 |
+| PAID | Nuvei 服务器端确认（DMN 或 `getPaymentStatus`），手机的话不算 |
+| SENT | 启动命令已交给扫码盒（随某次 poll 带回） |
+| STARTED | 扫码盒回报脉冲已发出，钱才算收下 |
+| VOIDED | PAID / SENT 后 20 秒无回报；结算前 void，结算后 refund（`voidOrRefund`）；撤销也失败 → CRITICAL，人工退款 |
+| FAILED / CANCELLED | 付款失败 / 顾客关掉付款页 |
+
+### 25.4 规则
+*   **不启动就不收钱**（与 §19.3、§21.2 同一原则）；付款只认 Nuvei 服务器端确认。
+*   **付款前检查**：`last_seen` 超过 60 秒 → 页面显示"机器离线"，不能付；同一台机器已有 PAID / SENT 未结束 → 不开第二笔（与 Wash 防重复付款同一思路）。
+*   **回报去重**：`ack` 按 `payment_id` 幂等，盒子可重发；同一命令只执行一次（盒子记最后执行的命令号，断电后由服务器状态兜底）。
+*   **身份**：Cael 登记时生成每台密钥（系统管理员可看，写进固件）；请求和应答都用 HMAC-SHA256 签名（`${ts}.${body}`，头 `X-Qrbox-Ts` / `X-Qrbox-Sig`），时间差超过 2 分钟拒绝。HMAC 校验需要服务器拿到原密钥，所以库里存的是密钥本身，放在只有 service_role 能读的表里（同 `merchant_acquirer_accounts.shared_secret`），不是哈希。二维码泄露无妨（付款前还有在线 / 进行中检查）。
+*   **Nuvei 服务器通知（DMN）在沙箱从没到过**（扫码点餐和 Aegis QR 的付款都是手机页面查到的）：顾客付完就关页面，付款会停在 OPEN。`qrbox-sweep` 对 6 分钟还没结果的付款问 Nuvei 一次（`sweep_checked_at`）：已扣款 → 记下，已过 5 分钟启动窗口 → 自动撤销；否则 → 未付款。
+*   **邮箱**：Nuvei 要求，沿用 Scan：只转给 Nuvei，不存。
+*   **测试**：真实付款一律 $0.10；不在 253 / 254 现场机器上测。
+
+### 25.5 通信选择
+*   **HTTPS 轮询 `qrbox-link`**，不让盒子直连 Supabase：ESP32 跑 Realtime 的 Phoenix 协议太重，MQTT 又要多一个服务。
+*   代价：每台每天约 2.9 万次调用。台数多了改为空闲 10 秒、有顾客打开付款页时加快到 2–3 秒；再多则换 MQTT。
+
+### 25.6 分期
+1.  **云端 + 网页 + 模拟器**（不用硬件）：迁移、四个函数、顾客页面、Cael 设置、`tools/qrbox-sim`；Nuvei 沙箱，再 $0.10 真付；含"不回报 → 自动撤销"。
+2.  **样机**：EdgeNexus 板 + Aegis QR 模式固件（§25.8），桌上接 LED，再接一台测试机器；测断网、断电、重复回报、过期命令不执行。
+3.  **充值余额**：一次充 $10 / $20，之后扫码直接扣，避开小额线上手续费；复用 Wash VIP / 优惠券。
+4.  **MDB**：售货机用的 MDB 无现金外设版本。
+
+### 25.7 待老板定
+手上有几块 EdgeNexus 实物、什么时候要 4G 版；Nuvei 线上收款每笔固定费（决定 $2 小单是否划算、第 3 期是否提前）；第一个试点；卖法（卖断 / 低价或免费给 + 月费 / 按交易抽成）。
+
+### 25.8 EdgeNexus 固件要改的地方（Aegis QR 模式）
+EdgeNexus 现有：每 2–5 秒轮询 `device_commands`（直连 Supabase REST）→ 按 `payload` 的 `bay_id / pulses / duration_sec` 驱动继电器 → 服务**做完**才回报 COMPLETED / FAILED；断网缓存补传（`offline_cache`）；远程重启；OLED 显示脉冲进度；HMAC 校验代码（`security/hmac_verify`，未启用）；MQTT 通道（`transport_mqtt`，未启用）；PAX IM30 串口 / USB 协议（`components/pax`）。
+
+| 改动 | 原因 |
+|---|---|
+| 云端改走 `qrbox-link`（`hello` / `poll` / `ack`），不再直连 `device_commands` 和 Supabase 密钥 | 盒子不持有数据库凭证；命令和付款单在 `qrbox` schema |
+| 启用 HMAC：请求带 SN + 时间戳签名，命令也由服务器签名、盒子验 | 现有代码已写好，只是没打开 |
+| 脉冲**发出后立刻** `ack`（STARTED），服务结束另报一次（可选） | 现在要等整个服务结束才回报，可能几分钟，会被 20 秒超时误撤销 |
+| 命令带截止时间（如下发后 15 秒），过期不执行，回 EXPIRED | 防止断网恢复后很晚才启动、而钱已被撤销 |
+| Aegis QR 模式下启动命令**不进**断网补传队列；`ack` 可重发、按 `payment_id` 去重 | 补传只用于回报，不能补执行 |
+| 关闭 PAX 部分 | Aegis QR 没有刷卡终端 |
+| 4G 版（Cat-1 模块，PPP） | 户外很多地方没有 Wi-Fi |
+| OLED 显示二维码对应的机器名、在线状态、"已付款，启动中" | 现场排障；顾客看得到在启动 |

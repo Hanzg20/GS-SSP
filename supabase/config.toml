@@ -156,3 +156,21 @@ verify_jwt = false
 # Woken every minute by pg_cron (online.uber_menu_kick) when a store's menu or a sold-out dish is due
 # to go to Uber, and by Cael's "push now". Acts only on what the database says is due, like arke-sweep.
 verify_jwt = false
+
+[functions.qrbox-pay]
+# Aegis QR: the customer's phone, no login. The sticker's QR secret is the credential;
+# packages, prices and limits come from the database (qrbox_*). docs/migrations/2026-12-07_aegis_qr.sql.
+verify_jwt = false
+
+[functions.qrbox-pay-dmn]
+# Nuvei's payment notification for qrbox-pay, signed with the store's Nuvei secret.
+verify_jwt = false
+
+[functions.qrbox-link]
+# The Aegis QR box (EdgeNexus): no Supabase session; every request is HMAC-signed with the box's own key.
+verify_jwt = false
+
+[functions.qrbox-sweep]
+# Woken every 10 s by pg_cron (qrbox.sweep_kick) when a payment's machine never started. Acts only on
+# what the database says is due (each void at most 5 tries), like arke-sweep.
+verify_jwt = false

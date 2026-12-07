@@ -146,6 +146,14 @@ app/aegis-laundry -- Aegis Laundry (`com.goldsky.ssp.aegis.laundry`, feature:lau
                   plain launcher app -- deliberately not HOME and no boot start, so it never takes a test terminal over from
                   Wash/Timer. Planned (2026-10-14 assessment): one Q3mini for 8 machines through an RS485 Modbus 8-relay
                   module on the serial port (local, works offline), reusing Wash's payment / void-on-failure / records.
+Aegis QR (2026-12-07, owner named it; DESIGN ONLY, no code yet) -- the phone-pay box with no card terminal, answer to
+                  WeVend PayQR: GoldSky's own EdgeNexus gateway (`C:\workspace\gs-EdgeNexus`, ESP32-S3; firmware needs an Aegis QR mode, §25.8) in the machine + a fixed QR sticker; the customer pays on `web/ourea-scan ?q=<token>`
+                  through Nuvei online checkout (no Interac), the box pulses the machine, no ack in 20 s = void. Technical ids stay
+                  `qrbox` (schema `qrbox`, `qrbox-*` functions, `vertical_type = 'QRBOX'`). `docs/system_architecture.md` §25,
+                  draft `docs/qr_box_design.md`. Phase 1 built + sandbox-tested 2026-12-07: `qrbox-pay` / `-pay-dmn` / `-link` /
+                  `-sweep` (pg_cron 10 s), page `QrApp.jsx`, Cael "Aegis QR" page, box simulator `tools/qrbox-sim` (stands in for the
+                  firmware; `state-test.sql` = 21 rolled-back checks). EdgeNexus firmware not done. Nuvei's DMN never arrived in the
+                  sandbox: the sweep asks Nuvei about payments left OPEN 6 min. Not the Aegis terminals' own phone-QR pay (`qr_payment_live`, still off).
 Vendor SDK stub types not backed by any real AAR (`com.pax.dal.*`, `com.pax.neptunelite.api.*` -- the NeptuneLite DAL API,
 distinct from the POSLink AAR in libs/pax) live in `core/hardware/src/main/java/com/pax/**`, shared by every app shell.
 

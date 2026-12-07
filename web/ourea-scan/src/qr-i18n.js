@@ -1,0 +1,108 @@
+// Aegis QR page words (QrApp.jsx), in the languages of i18n.js. Short and bold, like the Aegis terminals.
+import { LANG } from './i18n.js'
+
+const en = {
+  loading: 'Loading…', badCode: 'This QR code is not in use.', netDown: 'No internet connection. Try again.',
+  retry: 'Try again', pick: 'Choose', minutes: (n) => `${n} min`,
+  offline: 'This machine is offline right now. Please don’t pay — try again later.',
+  busy: 'This machine is starting for another customer. Try again in a moment.',
+  noPay: 'Phone payment is not available here.', noProducts: 'Nothing to buy here yet.',
+  emailLabel: 'Receipt email', emailHint: 'Sent only to Nuvei, our payment company, for this payment.',
+  enterEmail: 'Enter your email first', pay: (m) => `Pay ${m}`, change: 'Change',
+  cards: 'Credit card · Visa / Mastercard debit', confirming: 'Confirming your payment…',
+  starting: 'Paid. Starting the machine…', running: 'Machine started!', timeLeft: 'Time left', enjoy: 'Enjoy!',
+  refunded: 'The machine didn’t start. Your payment was cancelled — you were not charged.',
+  refundedNote: 'A pending charge may show on your statement for a few days, then disappears.',
+  failed: 'Payment not completed. You were not charged.',
+  problem: 'Something went wrong with this payment. Please contact the business — your money will be returned.',
+  pending: 'We haven’t heard back about your payment yet. Please don’t pay again.',
+  again: 'Buy again', ref: 'Reference',
+  errors: {
+    offline: 'This machine is offline. Please don’t pay — try again later.', busy: 'This machine is busy. Try again in a moment.',
+    online_pay_off: 'Phone payment is not available here.', bad_product: 'This option changed. Please choose again.',
+    too_many_attempts: 'Too many tries. Please wait a few minutes.', bad_email: 'Check your email address.',
+    gateway_error: 'The payment service is not answering. Try again.', failed: 'That didn’t work. Try again.',
+    unknown_box: 'This QR code is not in use.', network: 'No internet connection. Try again.',
+  },
+  nuveiLocale: 'en', poweredBy: 'Powered by',
+}
+
+const zh = {
+  loading: '加载中…', badCode: '这个二维码已停用。', netDown: '连不上网络，请重试。',
+  retry: '重试', pick: '选择', minutes: (n) => `${n} 分钟`,
+  offline: '这台机器现在离线，请不要付款，稍后再试。',
+  busy: '这台机器正在为其他顾客启动，请稍等再试。',
+  noPay: '这里暂不支持手机付款。', noProducts: '这里还没有可以买的项目。',
+  emailLabel: '收据邮箱', emailHint: '只交给支付公司 Nuvei 用于这笔付款。',
+  enterEmail: '请先填写邮箱', pay: (m) => `付款 ${m}`, change: '换一个',
+  cards: '信用卡 · Visa / Mastercard 借记卡', confirming: '正在确认付款…',
+  starting: '已付款，正在启动机器…', running: '机器已启动！', timeLeft: '剩余时间', enjoy: '祝您使用愉快！',
+  refunded: '机器没有启动，这笔付款已撤销，没有扣款。',
+  refundedNote: '账单上可能暂时显示一笔待处理金额，几天后会自动消失。',
+  failed: '付款没有完成，没有扣款。',
+  problem: '这笔付款出了问题，请联系商家，钱会退还给您。',
+  pending: '还没收到付款结果，请不要重复付款。',
+  again: '再买一次', ref: '编号',
+  errors: {
+    offline: '这台机器离线，请不要付款，稍后再试。', busy: '机器正忙，请稍等再试。',
+    online_pay_off: '这里暂不支持手机付款。', bad_product: '这个选项变了，请重新选择。',
+    too_many_attempts: '尝试次数太多，请过几分钟再试。', bad_email: '请检查邮箱地址。',
+    gateway_error: '付款服务暂时没有响应，请重试。', failed: '没有成功，请重试。',
+    unknown_box: '这个二维码已停用。', network: '连不上网络，请重试。',
+  },
+  nuveiLocale: 'zh', poweredBy: '技术支持',
+}
+
+const fr = {
+  loading: 'Chargement…', badCode: 'Ce code QR n’est pas en service.', netDown: 'Pas de connexion Internet. Réessayez.',
+  retry: 'Réessayer', pick: 'Choisir', minutes: (n) => `${n} min`,
+  offline: 'Cette machine est hors ligne. Ne payez pas — réessayez plus tard.',
+  busy: 'Cette machine démarre pour un autre client. Réessayez dans un instant.',
+  noPay: 'Le paiement par téléphone n’est pas offert ici.', noProducts: 'Rien à acheter ici pour l’instant.',
+  emailLabel: 'Courriel pour le reçu', emailHint: 'Transmis seulement à Nuvei, notre société de paiement.',
+  enterEmail: 'Entrez d’abord votre courriel', pay: (m) => `Payer ${m}`, change: 'Changer',
+  cards: 'Carte de crédit · débit Visa / Mastercard', confirming: 'Confirmation du paiement…',
+  starting: 'Payé. Démarrage de la machine…', running: 'Machine démarrée!', timeLeft: 'Temps restant', enjoy: 'Bonne utilisation!',
+  refunded: 'La machine n’a pas démarré. Votre paiement est annulé — aucun montant n’a été prélevé.',
+  refundedNote: 'Un montant en attente peut paraître sur votre relevé quelques jours, puis disparaît.',
+  failed: 'Paiement non terminé. Aucun montant prélevé.',
+  problem: 'Un problème est survenu avec ce paiement. Contactez le commerce — votre argent sera remboursé.',
+  pending: 'Nous n’avons pas encore la réponse pour votre paiement. Ne payez pas une deuxième fois.',
+  again: 'Acheter de nouveau', ref: 'Référence',
+  errors: {
+    offline: 'Machine hors ligne. Ne payez pas — réessayez plus tard.', busy: 'Machine occupée. Réessayez dans un instant.',
+    online_pay_off: 'Le paiement par téléphone n’est pas offert ici.', bad_product: 'Cette option a changé. Choisissez de nouveau.',
+    too_many_attempts: 'Trop d’essais. Attendez quelques minutes.', bad_email: 'Vérifiez votre courriel.',
+    gateway_error: 'Le service de paiement ne répond pas. Réessayez.', failed: 'Échec. Réessayez.',
+    unknown_box: 'Ce code QR n’est pas en service.', network: 'Pas de connexion Internet. Réessayez.',
+  },
+  nuveiLocale: 'fr', poweredBy: 'Propulsé par',
+}
+
+const ar = {
+  loading: 'جارٍ التحميل…', badCode: 'رمز QR هذا غير مستخدم.', netDown: 'لا يوجد اتصال بالإنترنت. حاول مرة أخرى.',
+  retry: 'حاول مرة أخرى', pick: 'اختر', minutes: (n) => `${n} دقيقة`,
+  offline: 'هذه الآلة غير متصلة الآن. من فضلك لا تدفع — حاول لاحقًا.',
+  busy: 'هذه الآلة تبدأ لعميل آخر. حاول بعد لحظة.',
+  noPay: 'الدفع بالهاتف غير متاح هنا.', noProducts: 'لا يوجد شيء للشراء هنا بعد.',
+  emailLabel: 'البريد الإلكتروني للإيصال', emailHint: 'يُرسل فقط إلى Nuvei، شركة الدفع، لهذه العملية.',
+  enterEmail: 'أدخل بريدك الإلكتروني أولًا', pay: (m) => `ادفع ${m}`, change: 'تغيير',
+  cards: 'بطاقة ائتمان · بطاقة خصم Visa / Mastercard', confirming: 'جارٍ تأكيد الدفع…',
+  starting: 'تم الدفع. جارٍ تشغيل الآلة…', running: 'بدأت الآلة!', timeLeft: 'الوقت المتبقي', enjoy: 'استمتع!',
+  refunded: 'لم تبدأ الآلة. أُلغيت عملية الدفع — لم يُخصم منك شيء.',
+  refundedNote: 'قد يظهر مبلغ معلّق في كشف حسابك لبضعة أيام ثم يختفي.',
+  failed: 'لم يكتمل الدفع. لم يُخصم منك شيء.',
+  problem: 'حدثت مشكلة في هذه العملية. تواصل مع المحل — سيُعاد إليك المبلغ.',
+  pending: 'لم يصلنا رد عن عملية الدفع بعد. من فضلك لا تدفع مرة أخرى.',
+  again: 'اشترِ مرة أخرى', ref: 'المرجع',
+  errors: {
+    offline: 'الآلة غير متصلة. لا تدفع — حاول لاحقًا.', busy: 'الآلة مشغولة. حاول بعد لحظة.',
+    online_pay_off: 'الدفع بالهاتف غير متاح هنا.', bad_product: 'تغيّر هذا الخيار. اختر مرة أخرى.',
+    too_many_attempts: 'محاولات كثيرة. انتظر بضع دقائق.', bad_email: 'تحقق من بريدك الإلكتروني.',
+    gateway_error: 'خدمة الدفع لا تستجيب. حاول مرة أخرى.', failed: 'لم ينجح ذلك. حاول مرة أخرى.',
+    unknown_box: 'رمز QR هذا غير مستخدم.', network: 'لا يوجد اتصال بالإنترنت. حاول مرة أخرى.',
+  },
+  nuveiLocale: 'ar', poweredBy: 'مدعوم من',
+}
+
+export const QT = { zh, en, fr, ar }[LANG]
