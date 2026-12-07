@@ -88,6 +88,17 @@ class KitchenDisplayTest {
         assertEquals(listOf("Noodle" to 1, "Noodle + Spicy" to 1, "Rice" to 1), Kds.allDay(open, mapOf("a" to setOf(0))))
     }
 
+    @Test fun sideColumnNumbers() {
+        val open = listOf(
+            Ticket("a", lines = listOf(KitchenRepository.Line("Rice", 2), KitchenRepository.Line("Noodle", 1))),
+            Ticket("b", lines = listOf(KitchenRepository.Line("Rice", 3)))
+        )
+        assertEquals(6, Kds.toMake(open))
+        assertEquals(4, Kds.toMake(open, mapOf("a" to setOf(0))))
+        assertEquals(0L, Kds.averageAgeMs(emptyList()))
+        assertEquals(90_000L, Kds.averageAgeMs(listOf(60_000L, 120_000L)))
+    }
+
     @Test fun allergyNotesStandOut() {
         assertTrue(Kds.isAllergy("ALLERGY: peanuts"))
         assertTrue(Kds.isAllergy("花生过敏"))

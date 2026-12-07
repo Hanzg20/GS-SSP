@@ -30,4 +30,16 @@ class StickyTest {
         assertTrue(starts.any { it.dx > 0 } && starts.any { it.dx < 0 })   // from either side
         assertTrue(starts.distinct().size > 45)
     }
+
+    @Test fun countdownRoundsLikeAPerson() {
+        val m = 60_000L
+        // 9:01 left of 10 = 10'; 59 s = 1'; exactly 0 = 0'; 30 s over is still +1'; 3:30 over = +3'.
+        assertEquals(10 to 0.9017f, countdown(0, 9 * m + 1_000, 10 * m).let { it.first to (Math.round(it.second * 10000) / 10000f) })
+        assertEquals(1, countdown(0, 59_000, 10 * m).first)
+        assertEquals(0, countdown(5 * m, 5 * m, 10 * m).first)
+        assertEquals(-1, countdown(30_000, 0, 10 * m).first)
+        assertEquals(-3, countdown(210_000, 0, 10 * m).first)
+        assertEquals(0f, countdown(210_000, 0, 10 * m).second)
+        assertEquals(0f, countdown(0, 5 * m, 0).second)
+    }
 }

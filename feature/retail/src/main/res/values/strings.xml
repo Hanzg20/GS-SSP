@@ -648,6 +648,14 @@
     <string name="kds_takeout">Take-out</string>
     <string name="kds_dine_in">Dine-in</string>
     <string name="kds_scheduled">Scheduled %1$s</string>
+    <string name="kds_done_n">DONE · %d</string>
+    <string name="kds_stat_todo">To make</string>
+    <string name="kds_stat_late">Late</string>
+    <string name="kds_stat_avg">Avg wait</string>
+    <string name="sticky_left">left</string>
+    <string name="sticky_over">over</string>
+    <string name="sticky_regular">Regular · order %d</string>
+    <string name="sticky_new_customer">New customer</string>
     <string name="kds_done">DONE</string>
     <string name="kds_section">Kitchen display</string>
     <string name="kds_settings_hint">Kitchen tickets also go to the kitchen display: another Ourea set to Kitchen display shows them with their time, the cook taps DONE.</string>

@@ -47,6 +47,17 @@ fun acceptDeadline(o: Order): Long? = when {
 fun minutesLeft(o: Order, now: Long = System.currentTimeMillis()): Int? =
     acceptDeadline(o)?.let { Math.ceil((it - now) / 60000.0).toInt() }
 
+/**
+ * The clock on an order's note (CountdownRing): a NEW order counts down to its accept deadline, an accepted
+ * one to the time promised to the customer. First = deadline, second = when that count started; null = none.
+ */
+fun countdownOf(o: Order): Pair<Long, Long>? = when {
+    o.uberDone -> null
+    o.status == ArkeOrderRepository.NEW -> acceptDeadline(o)?.let { d -> d to (parseIso(o.created_at) ?: parseIso(o.paid_at) ?: d) }
+    o.status == ArkeOrderRepository.ACCEPTED -> parseIso(o.ready_by)?.let { d -> d to (parseIso(o.accepted_at) ?: parseIso(o.paid_at) ?: d) }
+    else -> null
+}
+
 const val URGENT_MIN = 5
 fun urgent(o: Order, now: Long = System.currentTimeMillis()): Boolean = minutesLeft(o, now)?.let { it <= URGENT_MIN } == true
 

@@ -9,6 +9,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.graphics.graphicsLayer
 import com.goldsky.ssp.feature.retail.sticky.NotePile
 import com.goldsky.ssp.feature.retail.sticky.Stamp
+import com.goldsky.ssp.feature.retail.sticky.CountdownRing
+import com.goldsky.ssp.feature.retail.sticky.RegularMark
+import com.goldsky.ssp.feature.retail.sticky.countdown
 import com.goldsky.ssp.feature.retail.sticky.Sticky
 import com.goldsky.ssp.feature.retail.sticky.StickyNote
 import com.goldsky.ssp.feature.retail.sticky.noteBoard
@@ -19,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -519,10 +524,30 @@ private fun OrderCard(o: Order, busy: Boolean, onReprint: (() -> Unit)?, pin: Co
                     }
                     o.customer_phone?.let { Text(it, color = Color.Gray, fontSize = 13.sp) }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(money(o.total_cents), fontWeight = FontWeight.Black)
-                    Text(stringResource(R.string.arke_paid_at, clock(o.paid_at)), color = Color.Gray, fontSize = 12.sp)
+                // Time left, circled in pen (to accept a new order, to have an accepted one ready).
+                countdownOf(o)?.let { (deadline, start) ->
+                    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(o.id) { while (true) { delay(10_000); now = System.currentTimeMillis() } }
+                    val (min, frac) = countdown(now, deadline, deadline - start)
+                    val ink = when {
+                        min < 0 || o.status == ArkeOrderRepository.NEW && min <= URGENT_MIN -> Sticky.StampRed
+                        frac < 0.34f -> Color(0xFFE65100)
+                        else -> Color(0xFF2E7D32)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    CountdownRing(min, frac, ink, stringResource(if (min < 0) R.string.sticky_over else R.string.sticky_left))
                 }
+            }
+            // Who it is and what it comes to: a regular is told apart at a glance.
+            Row(Modifier.padding(top = 4.dp).fillMaxWidth().background(Color.Black.copy(alpha = 0.05f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                o.customer_orders?.let { n ->
+                    RegularMark(n, stringResource(R.string.sticky_regular, n), stringResource(R.string.sticky_new_customer))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(stringResource(R.string.arke_paid_at, clock(o.paid_at)), color = Color.Gray, fontSize = 12.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(money(o.total_cents), fontWeight = FontWeight.Black, fontSize = 17.sp, color = Sticky.Ink)
             }
             if (o.scheduled_for != null && o.open) {
                 Surface(color = Color.Black.copy(alpha = 0.08f), shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(top = 6.dp)) {

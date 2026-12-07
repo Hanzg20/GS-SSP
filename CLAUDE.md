@@ -87,14 +87,14 @@ app/ourea      -- Desktop POS, first real build 2026-08-27 (see `docs/system_arc
                   Bump -> counter Ourea's `KitchenReadyBar` ("Ready: T4", polls `kitchen_ready` every 5 s) and, for an online ticket
                   (`kitchen.tickets.order_id`), the order goes READY from the kitchen display (`ArkeOrderRepository.readyById`).
                   Kitchen display look (2026-12-05, owner): sticky notes on a cork board (replaced the glass-ui v2 Night look the same
-                  day): paper = ticket kind, pin + written age green / amber / red, LATE stamp, strike a line by tapping it, "All day" list.
+                  day): paper = ticket kind, pin + a pen ring of time left to 10 min green / amber / red, LATE stamp, strike a line by tapping it, "DONE · 6"; "All day" list (stays up on screens >= 1000 dp) under three numbers: to make / late / average wait (2026-12-06, after the 胖达 reference).
                   No printer -> PDF (2026-12-05): `PdfPrinter` (core/data) draws what would print (receipts, kitchen tickets, bills,
                   reports; double size / height / bold kept) on an 80 mm page in the app's `files/prints`; on when no network printer
                   is set (Ourea defaults it on) and as the fallback when the network printer doesn't answer ("PRINTER OFFLINE" on top).
                   Settings > Receipt printer: switch, test page, Saved PDFs (preview + share via `PdfFileProvider`).
                   Sticky notes (2026-12-05, owner): online orders, sales history (one pile a day) and QR orders waiting are paper
                   notes (`feature/retail/sticky/StickyNote.kt`: paper colour = kind, pin = stage, stamps / tape / folded corner;
-                  new ones slapped on a little crooked, like a hand). Iris keeps its lists; the KDS too (cork board).
+                  new ones slapped on a little crooked, like a hand). Online notes carry a time-left ring (to accept / to ready_by) and "Regular · order N" (`online_store_orders.customer_orders`, Arke phone count, `docs/migrations/2026-12-06_online_customer_orders.sql`). Iris keeps its lists; the KDS too (cork board).
                   Barcode scanners (2026-12-05): USB / BT keyboard-mode scanners via `ScanWedge` in Ourea's `dispatchKeyEvent`
                   (`OureaScanner.sink`: checkout adds, Products opens stock).
                   Pay at the table (2026-10-28): the same page's Bill shows the check and takes the card on Nuvei Simply

@@ -106,6 +106,13 @@ object Kds {
             .map { (k, v) -> k to v.sumOf { it.quantity } }
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
 
+    /** Portions still to make on the open tickets (struck lines are made). */
+    fun toMake(open: List<Ticket>, struck: Map<String, Set<Int>> = emptyMap()): Int =
+        open.sumOf { t -> t.lines.filterIndexed { i, _ -> i !in struck[t.id].orEmpty() }.sumOf { it.quantity } }
+
+    /** How long the open tickets have waited on average; 0 with none. */
+    fun averageAgeMs(ages: List<Long>): Long = if (ages.isEmpty()) 0L else ages.sum() / ages.size
+
     /** Allergy notes are shown in red (Arke / Scan write them as "ALLERGY: ..."). */
     fun isAllergy(note: String): Boolean = note.trimStart().startsWith("ALLERGY", ignoreCase = true) || note.contains("过敏")
 }
@@ -243,7 +250,10 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     var showRecall by remember { mutableStateOf(false) }
-    var showAllDay by remember { mutableStateOf(false) }
+    /** null = the screen's default: the "All day" list stays up beside the tickets on a wide screen. */
+    var allDayChoice by remember { mutableStateOf<Boolean?>(null) }
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 1000
+    val showAllDay = allDayChoice ?: wide
     val levels = vm.open.map { Kds.level(Kds.ageMs(it, vm.skew, now)) }
     val waiting = levels.count { it == Kds.Level.AMBER }
     val late = levels.count { it == Kds.Level.LATE }
@@ -278,7 +288,7 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Spacer(Modifier.weight(1f))
-            KdsHeaderButton(Icons.Default.FormatListNumbered, stringResource(R.string.kds_all_day), selected = showAllDay) { showAllDay = !showAllDay }
+            KdsHeaderButton(Icons.Default.FormatListNumbered, stringResource(R.string.kds_all_day), selected = showAllDay) { allDayChoice = !showAllDay }
             Spacer(Modifier.width(8.dp))
             KdsHeaderButton(Icons.Default.History, stringResource(R.string.kds_recall), enabled = vm.done.isNotEmpty()) { showRecall = true }
             Spacer(Modifier.width(18.dp))
@@ -322,7 +332,12 @@ fun KitchenDisplayScreen(onExit: () -> Unit) {
                     }
                 }
             }
-            if (showAllDay) KdsAllDayPanel(Kds.allDay(vm.open, vm.struck))
+            if (showAllDay) KdsAllDayPanel(
+                Kds.allDay(vm.open, vm.struck),
+                toMake = Kds.toMake(vm.open, vm.struck),
+                late = late,
+                avgMs = Kds.averageAgeMs(vm.open.map { Kds.ageMs(it, vm.skew, now) })
+            )
         }
     }
 
@@ -410,9 +425,17 @@ private fun KdsHeaderButton(icon: ImageVector, label: String, enabled: Boolean =
 
 /** Every dish still to make, most first, on a long paper list pinned beside the tickets. */
 @Composable
-private fun KdsAllDayPanel(rows: List<Pair<String, Int>>) {
+private fun KdsAllDayPanel(rows: List<Pair<String, Int>>, toMake: Int, late: Int, avgMs: Long) {
     Column(Modifier.padding(top = 10.dp, end = 14.dp, bottom = 14.dp).width(300.dp).fillMaxHeight().label(RoundedCornerShape(3.dp))
         .padding(horizontal = 18.dp, vertical = 14.dp)) {
+        // Three numbers the pass reads first: portions to make, tickets late, the average wait.
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+            KdsStat("$toMake", stringResource(R.string.kds_stat_todo), S.Ink, Modifier.weight(1f))
+            KdsStat("$late", stringResource(R.string.kds_stat_late), if (late > 0) InkLate else S.Ink, Modifier.weight(1f))
+            KdsStat(Kds.clock(avgMs), stringResource(R.string.kds_stat_avg), levelInk(Kds.level(avgMs)), Modifier.weight(1.2f))
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(S.Ink.copy(alpha = 0.25f)))
+        Spacer(Modifier.height(8.dp))
         Text(stringResource(R.string.kds_all_day), color = S.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = S.Hand)
         Spacer(Modifier.height(6.dp))
         if (rows.isEmpty()) Text(stringResource(R.string.kds_all_day_empty), color = S.InkSoft, fontSize = 16.sp)
@@ -428,6 +451,14 @@ private fun KdsAllDayPanel(rows: List<Pair<String, Int>>) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun KdsStat(value: String, label: String, ink: Color, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = S.Hand, maxLines = 1)
+        Text(label, color = S.InkSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -487,9 +518,14 @@ private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, 
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(horizontalAlignment = Alignment.End) {
-                    // The age, written in the colour it has reached.
-                    Text(Kds.clock(ageMs), color = ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = S.Hand)
-                    Kds.localTime(t.created_at, skew)?.let { Text(it, color = S.InkSoft, fontSize = 13.sp) }
+                    // Time left before it is late, circled in pen in the colour it has reached; then how long it has
+                    // waited and when it came in.
+                    val limit = Kds.RED_MIN * 60_000L
+                    val (min, frac) = com.goldsky.ssp.feature.retail.sticky.countdown(ageMs, limit, limit)
+                    com.goldsky.ssp.feature.retail.sticky.CountdownRing(min, frac, ink,
+                        stringResource(if (min < 0) R.string.sticky_over else R.string.sticky_left), size = 62.dp)
+                    Text(listOfNotNull(Kds.clock(ageMs), Kds.localTime(t.created_at, skew)).joinToString(" · "),
+                        color = S.InkSoft, fontSize = 13.sp, maxLines = 1)
                     // Late: a red stamp under the time, seen from across the kitchen.
                     if (level == Kds.Level.LATE) Stamp(stringResource(R.string.kds_late_stamp), InkLate, Modifier.padding(top = 4.dp), tilt = 8f)
                 }
@@ -536,7 +572,8 @@ private fun KdsTicketCard(t: Ticket, ageMs: Long, skew: Long, struck: Set<Int>, 
             ) {
                 Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.kds_done), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                // "DONE · 6": how many portions this button says are made.
+                Text(stringResource(R.string.kds_done_n, t.lines.sumOf { it.quantity }), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
                 if (struck.isNotEmpty() && struck.size < t.lines.size) {
                     Spacer(Modifier.width(10.dp))
                     Text("${struck.size}/${t.lines.size}", fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.SemiBold)

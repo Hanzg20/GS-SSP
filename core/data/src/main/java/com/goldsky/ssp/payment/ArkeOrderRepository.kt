@@ -123,7 +123,9 @@ object ArkeOrderRepository {
         val cancel_alert: Boolean = false,
         /** Uber merchant delivery: Uber hasn't taken the latest delivery status (out / delivered). */
         val uber_not_told: Boolean = false,
-        val handled_by: String? = null
+        val handled_by: String? = null,
+        /** How many paid orders this phone has placed here, this one included (Arke only; null = unknown). */
+        val customer_orders: Int? = null
     ) {
         /** Still the store's to handle (not picked up / delivered / rejected). */
         val open: Boolean get() = status == NEW || status == ACCEPTED || status == READY || status == OUT_FOR_DELIVERY

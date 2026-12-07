@@ -647,6 +647,14 @@
     <string name="kds_takeout">外带</string>
     <string name="kds_dine_in">堂食</string>
     <string name="kds_scheduled">预约 %1$s</string>
+    <string name="kds_done_n">出餐 · %d 份</string>
+    <string name="kds_stat_todo">待做</string>
+    <string name="kds_stat_late">超时</string>
+    <string name="kds_stat_avg">平均等</string>
+    <string name="sticky_left">还剩</string>
+    <string name="sticky_over">超时</string>
+    <string name="sticky_regular">老客 · 第 %d 单</string>
+    <string name="sticky_new_customer">新客</string>
     <string name="kds_done">出餐</string>
     <string name="kds_section">厨房屏</string>
     <string name="kds_settings_hint">厨房单同时发到厨房屏：另一台设成厨房屏的 Ourea 显示每张单和等了多久，厨师做好点“出餐”。</string>

@@ -318,3 +318,51 @@ private fun Modifier.overlapNext(d: Dp): Modifier = this.layout { m, c ->
 fun Modifier.noteBoard(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp), color: Color = Sticky.Desk): Modifier =
     this.clip(shape).background(color).background(fibre)
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent, Color.Black.copy(alpha = 0.04f))))
+
+/**
+ * Time left, as a pen circle drawn round it (2026-12-06, after the 胖达 reference's "还剩 7 分" ring): the faint
+ * circle is the whole time allowed, the inked arc what is left of it. [minutesLeft] < 0 = over: the circle goes
+ * red and full, "+3'" inside. [label] is the small word over the number ("left" / "over").
+ */
+@Composable
+fun CountdownRing(minutesLeft: Int, fraction: Float, ink: Color, label: String, modifier: Modifier = Modifier, size: Dp = 52.dp) {
+    val over = minutesLeft < 0
+    val left = fraction.coerceIn(0f, 1f)
+    val ringDp = size
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = ringDp.toPx() * 0.075f
+            val inset = stroke / 2 + 1f
+            val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
+            // The whole time, in pencil; then what is left, in pen, from the top, clockwise.
+            drawArc(ink.copy(alpha = 0.18f), 0f, 360f, false, Offset(inset, inset), arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawArc(ink, -90f, if (over) 360f else 360f * left, false, Offset(inset, inset), arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, color = ink, fontSize = (size.value * 0.17f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.19f).sp)
+            Text(if (over) "+${-minutesLeft}'" else "$minutesLeft'", color = ink, fontSize = (size.value * 0.34f).sp,
+                fontWeight = FontWeight.Bold, fontFamily = Sticky.Hand, lineHeight = (size.value * 0.36f).sp)
+        }
+    }
+}
+
+/** Minutes left until [deadlineMs] and the share of [totalMs] still left, for [CountdownRing]. */
+fun countdown(nowMs: Long, deadlineMs: Long, totalMs: Long): Pair<Int, Float> {
+    val leftMs = deadlineMs - nowMs
+    // Round up while there is time (59 s left = 1'), down once over (61 s over = +1').
+    val min = if (leftMs >= 0) ((leftMs + 59_999) / 60_000).toInt() else -((-leftMs) / 60_000).toInt().coerceAtLeast(1)
+    val frac = if (totalMs <= 0) 0f else (leftMs.toFloat() / totalMs).coerceIn(0f, 1f)
+    return min to frac
+}
+
+/** "Regular · order 14" / "New customer": written in marker on a strip, so staff know a regular at a glance. */
+@Composable
+fun RegularMark(orders: Int, regularText: String, newText: String, modifier: Modifier = Modifier) {
+    val regular = orders > 1
+    val ink = if (regular) Color(0xFF8A5A00) else Color(0xFF2E7D32)
+    Box(modifier.clip(RoundedCornerShape(4.dp)).background(ink.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+        Text(if (regular) regularText else newText, color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
+}
