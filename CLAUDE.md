@@ -98,6 +98,9 @@ app/ourea      -- Desktop POS, first real build 2026-08-27 (see `docs/system_arc
                   Sticky notes (2026-12-05, owner): online orders, sales history (one pile a day) and QR orders waiting are paper
                   notes (`feature/retail/sticky/StickyNote.kt`: paper colour = kind, pin = stage, stamps / tape / folded corner;
                   new ones slapped on a little crooked, like a hand). Online notes carry a time-left ring (to accept / to ready_by) and "Regular · order N" (`online_store_orders.customer_orders`, Arke phone count, `docs/migrations/2026-12-06_online_customer_orders.sql`). Iris keeps its lists; the KDS too (cork board).
+                  Store close-out by tender (2026-12-06): the day report (Ourea / Iris) opens with every terminal's sales by
+                  payment method + table QR pay + Arke + Uber Eats, grouped by where the money lands (drawer / card deposit /
+                  Nuvei / Uber / prepaid), and every drawer's count (`retail_day_close`, `DayClose`, `docs/migrations/2026-12-06_day_close_by_tender.sql`).
                   Barcode scanners (2026-12-05): USB / BT keyboard-mode scanners via `ScanWedge` in Ourea's `dispatchKeyEvent`
                   (`OureaScanner.sink`: checkout adds, Products opens stock).
                   Pay at the table (2026-10-28): the same page's Bill shows the check and takes the card on Nuvei Simply

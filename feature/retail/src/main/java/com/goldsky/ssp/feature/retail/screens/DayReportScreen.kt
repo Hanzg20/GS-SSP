@@ -42,6 +42,8 @@ fun DayReportScreen(
     // The whole store's rough profit that day; null offline (the rest of the report still shows).
     var profit by remember { mutableStateOf<com.goldsky.ssp.payment.DayProfit?>(null) }
     var isPrinting by remember { mutableStateOf(false) }
+    // The whole store's close-out by tender (every terminal, online, Uber, drawers); null offline.
+    var close by remember { mutableStateOf<com.goldsky.ssp.payment.DayClose?>(null) }
 
     val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd (EEE)", Locale.US) }
     val dayMillis = selectedCalendar.timeInMillis
@@ -57,6 +59,7 @@ fun DayReportScreen(
             val endIso = DayReportRepository.isoUtc(endMs)
             val deviceSn = DeviceRepository.getPersistedDeviceSn() ?: ""
 
+            close = com.goldsky.ssp.payment.DayCloseRepository.fetch(startIso, endIso)
             profit = DayReportRepository.profit(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(dayMillis)))
             val fetched = DayReportRepository.fetch(deviceSn, startIso, endIso)
             if (fetched != null) {
@@ -97,7 +100,7 @@ fun DayReportScreen(
                                 scope.launch {
                                     isPrinting = true
                                     val vendor = DeviceRepository.getPersistedHardwareVendor()
-                                    val formattedLines = formatReportForPrint(r, dateFmt.format(selectedCalendar.time), basis, profit)
+                                    val formattedLines = formatReportForPrint(r, dateFmt.format(selectedCalendar.time), basis, profit, close)
                                     val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         ReceiptPrinterManager.printLines(context, formattedLines, vendor)
                                     }
@@ -186,6 +189,9 @@ fun DayReportScreen(
                 }
             } else {
                 val r = report!!
+
+                // The store's close-out first: what came in by tender, where it lands, and the drawer counts.
+                close?.let { StoreCloseCard(it) }
 
                 // Summary Card
                 Card(
@@ -286,6 +292,100 @@ fun DayReportScreen(
     }
 }
 
+/** The store's close-out: tenders grouped by where the money lands, the total collected, then each drawer's count. */
+@Composable
+private fun StoreCloseCard(c: com.goldsky.ssp.payment.DayClose) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.close_title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            if (c.tenders.isEmpty()) {
+                Text(stringResource(R.string.retail_no_transactions), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            c.groups().forEach { g ->
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(landingLabel(g.landing)), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (g.tenders.size > 1) Text(money(g.netCents.toInt()), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                g.tenders.forEach { t ->
+                    ReportRow("   " + tenderLabel(t.tender) + " (${t.sales_n})", money(t.net_cents.toInt()), isBold = true)
+                    val extra = listOfNotNull(
+                        if (t.refunds_cents > 0) stringResource(R.string.close_refunds, t.refunds_n, money(t.refunds_cents.toInt())) else null,
+                        if (t.tips_cents > 0) stringResource(R.string.close_tips, money(t.tips_cents.toInt())) else null)
+                    if (extra.isNotEmpty()) Text("      " + extra.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Divider(color = MaterialTheme.colorScheme.outline)
+            ReportRow(stringResource(R.string.close_collected), money(c.collectedCents.toInt()), isBold = true, color = GsTheme.colors.emphasis)
+            if (c.tipsCents > 0) ReportRow(stringResource(R.string.close_tips_in), money(c.tipsCents.toInt()))
+
+            Text(stringResource(R.string.close_drawers), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            if (c.drawers.isEmpty()) {
+                Text(stringResource(R.string.close_no_drawer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            c.drawers.forEach { d ->
+                Text("   " + stringResource(R.string.close_drawer_opened, d.opened_at?.let(::localTime) ?: "-", d.opened_by ?: "-", money(d.float_cents.toInt())) +
+                    (if (!d.open) " · " + stringResource(R.string.close_drawer_closed, d.closed_at?.let(::localTime) ?: "-", d.closed_by ?: "-") else ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (d.open) {
+                    ReportRow("   " + stringResource(R.string.close_drawer_open), money(d.expected_cents.toInt()))
+                } else {
+                    ReportRow("   " + stringResource(R.string.close_drawer_counted, money(d.expected_cents.toInt())), money((d.counted_cents ?: 0).toInt()))
+                    val os = d.over_short_cents ?: 0
+                    ReportRow("   " + stringResource(if (os < 0) R.string.close_short else if (os > 0) R.string.close_over else R.string.close_even),
+                        if (os == 0L) "" else money(kotlin.math.abs(os).toInt()), isBold = os != 0L,
+                        color = if (os < 0) GsTheme.colors.danger else if (os > 0) GsTheme.colors.success else Color.Unspecified)
+                }
+            }
+        }
+    }
+}
+
+private fun landingLabel(l: com.goldsky.ssp.payment.DayClose.Landing) = when (l) {
+    com.goldsky.ssp.payment.DayClose.Landing.DRAWER -> R.string.close_land_drawer
+    com.goldsky.ssp.payment.DayClose.Landing.CARD -> R.string.close_land_card
+    com.goldsky.ssp.payment.DayClose.Landing.ONLINE -> R.string.close_land_online
+    com.goldsky.ssp.payment.DayClose.Landing.PLATFORM -> R.string.close_land_platform
+    com.goldsky.ssp.payment.DayClose.Landing.PREPAID -> R.string.close_land_prepaid
+    com.goldsky.ssp.payment.DayClose.Landing.OTHER -> R.string.close_land_other
+}
+
+@Composable
+private fun tenderLabel(t: String): String = when (t) {
+    "CASH" -> stringResource(R.string.close_t_cash)
+    "CREDIT_CARD" -> stringResource(R.string.close_t_credit)
+    "DEBIT_CARD" -> stringResource(R.string.close_t_debit)
+    "QR_CODE" -> stringResource(R.string.close_t_qr)
+    "VIP_CARD" -> stringResource(R.string.close_t_vip)
+    "COUPON" -> stringResource(R.string.close_t_coupon)
+    "SCAN_PAY" -> stringResource(R.string.close_t_scan)
+    "ARKE" -> stringResource(R.string.close_t_arke)
+    "UBER_EATS" -> "Uber Eats"
+    else -> t
+}
+
+/** ASCII for the 32-column printout. */
+private fun tenderPrint(t: String) = when (t) {
+    "CASH" -> "Cash"; "CREDIT_CARD" -> "Credit"; "DEBIT_CARD" -> "Debit"; "QR_CODE" -> "QR code"; "VIP_CARD" -> "VIP"
+    "COUPON" -> "Coupon"; "SCAN_PAY" -> "Table QR pay"; "ARKE" -> "Online orders"; "UBER_EATS" -> "Uber Eats"; else -> t.take(16)
+}
+
+private fun landingPrint(l: com.goldsky.ssp.payment.DayClose.Landing) = when (l) {
+    com.goldsky.ssp.payment.DayClose.Landing.DRAWER -> "IN THE DRAWER"
+    com.goldsky.ssp.payment.DayClose.Landing.CARD -> "CARD - BANK DEPOSIT"
+    com.goldsky.ssp.payment.DayClose.Landing.ONLINE -> "ONLINE - NUVEI DEPOSIT"
+    com.goldsky.ssp.payment.DayClose.Landing.PLATFORM -> "UBER - PAID OUT BY UBER"
+    com.goldsky.ssp.payment.DayClose.Landing.PREPAID -> "PREPAID - NOT NEW MONEY"
+    com.goldsky.ssp.payment.DayClose.Landing.OTHER -> "OTHER"
+}
+
 /** "Store · rough profit": every terminal's sales kept, before tax and tips, minus the day's expenses by category. */
 @Composable
 private fun ProfitCard(p: com.goldsky.ssp.payment.DayProfit) {
@@ -346,7 +446,8 @@ private fun localTime(iso: String): String =
 private fun line(left: String, right: String): String =
     left + " ".repeat((32 - left.length - right.length).coerceAtLeast(1)) + right
 
-private fun formatReportForPrint(r: DayReport, dateStr: String, basis: DayReport.Basis, profit: com.goldsky.ssp.payment.DayProfit?): List<String> {
+private fun formatReportForPrint(r: DayReport, dateStr: String, basis: DayReport.Basis, profit: com.goldsky.ssp.payment.DayProfit?,
+                                 close: com.goldsky.ssp.payment.DayClose?): List<String> {
     val sep = "-".repeat(32)
     val out = mutableListOf<String>()
     out += "        DAY REPORT"
@@ -357,6 +458,30 @@ private fun formatReportForPrint(r: DayReport, dateStr: String, basis: DayReport
     out += "Printed: ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(java.util.Date())}" +
         (com.goldsky.ssp.payment.StaffRepository.current?.let { " by ${it.name}" } ?: "")
     out += sep
+    if (close != null) {
+        out += "STORE CLOSE-OUT (all terminals)"
+        close.groups().forEach { g ->
+            out += landingPrint(g.landing)
+            g.tenders.forEach { t ->
+                out += line("  ${tenderPrint(t.tender)} (${t.sales_n})", money(t.net_cents.toInt()))
+                if (t.refunds_cents > 0) out += line("    refunds (${t.refunds_n})", "-" + money(t.refunds_cents.toInt()))
+                if (t.tips_cents > 0) out += line("    tips", money(t.tips_cents.toInt()))
+            }
+        }
+        out += line("COLLECTED", money(close.collectedCents.toInt()))
+        close.drawers.forEach { d ->
+            out += "DRAWER ${d.opened_at?.let(::localTime) ?: "-"}" + (d.closed_at?.let { "-" + localTime(it) } ?: " (open)")
+            out += line("  float", money(d.float_cents.toInt()))
+            out += line("  expected", money(d.expected_cents.toInt()))
+            if (!d.open) {
+                out += line("  counted", money((d.counted_cents ?: 0).toInt()))
+                val os = d.over_short_cents ?: 0
+                out += line(if (os < 0) "  SHORT" else if (os > 0) "  OVER" else "  even", if (os == 0L) "" else money(kotlin.math.abs(os).toInt()))
+            }
+        }
+        out += sep
+        out += "THIS TERMINAL"
+    }
     out += line("Sales (${r.sales.count})", money(r.sales.cents))
     out += line("Refunds (${r.refunds.size})", "-" + money(r.refundCents))
     out += line("NET", money(r.netCents))
