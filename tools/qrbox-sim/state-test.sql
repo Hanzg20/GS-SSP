@@ -6,7 +6,9 @@ CREATE OR REPLACE FUNCTION pg_temp.chk(n TEXT, ok BOOLEAN, d TEXT) RETURNS TEXT 
 ' || CASE WHEN coalesce(ok, false) THEN 'PASS ' ELSE 'FAIL ' END || n || CASE WHEN coalesce(ok, false) THEN '' ELSE '  -> ' || left(coalesce(d, '?'), 160) END $f$;
 DO $$
 DECLARE out TEXT := ''; v JSONB; a UUID; b UUID; c UUID; s TEXT; tok TEXT := 'e2eqr000000000000000000000000001';
-        prod UUID := 'e2e5ca00-0000-4000-8009-000000000001';
+        prod UUID := 'e2e5ca00-0000-4000-8009-000000000001'; tok2 TEXT := 'e2eqr000000000000000000000000002';
+        m1 UUID := (SELECT id FROM qrbox.machines WHERE qr_token = 'e2eqr000000000000000000000000001');
+        m2 UUID := (SELECT id FROM qrbox.machines WHERE qr_token = 'e2eqr000000000000000000000000002'); d UUID;
 BEGIN
   UPDATE qrbox.payments SET status = 'FAILED' WHERE device_sn = 'QR_E2E_01' AND status IN ('OPEN', 'PAID', 'SENT');
   UPDATE qrbox.boxes SET last_seen = now() WHERE device_sn = 'QR_E2E_01';
@@ -35,10 +37,25 @@ BEGIN
   out := out || pg_temp.chk('handed again until answered', jsonb_array_length(v->'commands') = 1, v::TEXT);
   -- a second payment approved while the first is starting -> VOID_DUE machine_busy
   b := gen_random_uuid();
-  INSERT INTO qrbox.payments (id, device_sn, org_id, product_name, amount_cents, pulses, session_token)
-  SELECT b, 'QR_E2E_01', org_id, 'x', 200, 8, 'sess' FROM devices WHERE sn = 'QR_E2E_01';
+  INSERT INTO qrbox.payments (id, machine_id, device_sn, org_id, product_name, amount_cents, pulses, session_token)
+  SELECT b, m1, 'QR_E2E_01', org_id, 'x', 200, 8, 'sess' FROM devices WHERE sn = 'QR_E2E_01';
   v := qrbox_pay_settle(b, 'T-2', 200, NULL, NULL);
   out := out || pg_temp.chk('second approval while running -> VOID_DUE', v->>'status' = 'VOID_DUE', v::TEXT);
+  -- machine 2 of the same box starts side by side with machine 1
+  v := qrbox_pay_open(tok2, prod); d := (v->>'id')::UUID;
+  out := out || pg_temp.chk('machine 2 opens while machine 1 starts', v->>'success' = 'true', v::TEXT);
+  v := qrbox_pay_settle(d, 'T-6', 200, NULL, NULL);
+  out := out || pg_temp.chk('machine 2 approval -> PAID (not busy)', v->>'status' = 'PAID', v::TEXT);
+  v := qrbox_link_poll('QR_E2E_01', 'test-fw');
+  out := out || pg_temp.chk('poll hands both: output 1 at 500 ms, output 2 at 300 ms',
+    jsonb_array_length(v->'commands') = 2
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(v->'commands') e WHERE e->>'id' = a::TEXT AND (e->>'output')::INT = 1 AND (e->>'pulse_ms')::INT = 500)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(v->'commands') e WHERE e->>'id' = d::TEXT AND (e->>'output')::INT = 2 AND (e->>'pulse_ms')::INT = 300), v::TEXT);
+  v := qrbox_info(tok2);
+  out := out || pg_temp.chk('sticker 2 shows machine 2, busy', v->>'name' = 'Vacuum 2 (test)' AND v->>'busy' = 'true', v::TEXT);
+  v := qrbox_pay_status(tok, d);
+  out := out || pg_temp.chk('sticker 1 cannot read machine 2 payment', v IS NULL, coalesce(v::TEXT, 'null'));
+  PERFORM qrbox_link_ack('QR_E2E_01', d, 'STARTED', NULL);
   v := qrbox_link_ack('QR_E2E_01', a, 'STARTED', NULL);
   SELECT status INTO s FROM qrbox.payments WHERE id = a;
   out := out || pg_temp.chk('ack STARTED', s = 'STARTED', v::TEXT);
@@ -48,8 +65,8 @@ BEGIN
   out := out || pg_temp.chk('ack from another box refused', v->>'message' = 'unknown_command', v::TEXT);
   -- approved too late (customer left: abandoned payment found by the sweep) -> VOID_DUE, never started
   c := gen_random_uuid();
-  INSERT INTO qrbox.payments (id, device_sn, org_id, product_name, amount_cents, pulses, session_token, created_at)
-  SELECT c, 'QR_E2E_01', org_id, 'x', 200, 8, 'sess', now() - interval '7 minutes' FROM devices WHERE sn = 'QR_E2E_01';
+  INSERT INTO qrbox.payments (id, machine_id, device_sn, org_id, product_name, amount_cents, pulses, session_token, created_at)
+  SELECT c, m1, 'QR_E2E_01', org_id, 'x', 200, 8, 'sess', now() - interval '7 minutes' FROM devices WHERE sn = 'QR_E2E_01';
   v := qrbox_pay_settle(c, 'T-3', 200, NULL, NULL);
   out := out || pg_temp.chk('approved after 5 min -> VOID_DUE', v->>'status' = 'VOID_DUE', v::TEXT);
   v := qrbox_link_poll('QR_E2E_01', 'test-fw');
@@ -57,15 +74,15 @@ BEGIN
   -- box answers FAILED -> VOID_DUE; no ack in 20 s -> VOID_DUE by the sweep claim
   UPDATE qrbox.payments SET status = 'FAILED' WHERE id IN (b, c);
   b := gen_random_uuid();
-  INSERT INTO qrbox.payments (id, device_sn, org_id, product_name, amount_cents, pulses, status, paid_at, transaction_id)
-  SELECT b, 'QR_E2E_01', org_id, 'x', 200, 8, 'SENT', now(), 'T-4' FROM devices WHERE sn = 'QR_E2E_01';
+  INSERT INTO qrbox.payments (id, machine_id, device_sn, org_id, product_name, amount_cents, pulses, status, paid_at, transaction_id)
+  SELECT b, m1, 'QR_E2E_01', org_id, 'x', 200, 8, 'SENT', now(), 'T-4' FROM devices WHERE sn = 'QR_E2E_01';
   v := qrbox_link_ack('QR_E2E_01', b, 'FAILED', 'relay');
   SELECT status INTO s FROM qrbox.payments WHERE id = b;
   out := out || pg_temp.chk('ack FAILED -> VOID_DUE', s = 'VOID_DUE', s);
   UPDATE qrbox.payments SET status = 'FAILED' WHERE id = b;
   c := gen_random_uuid();
-  INSERT INTO qrbox.payments (id, device_sn, org_id, product_name, amount_cents, pulses, status, paid_at, transaction_id)
-  SELECT c, 'QR_E2E_01', org_id, 'x', 200, 8, 'SENT', now() - interval '25 seconds', 'T-5' FROM devices WHERE sn = 'QR_E2E_01';
+  INSERT INTO qrbox.payments (id, machine_id, device_sn, org_id, product_name, amount_cents, pulses, status, paid_at, transaction_id)
+  SELECT c, m1, 'QR_E2E_01', org_id, 'x', 200, 8, 'SENT', now() - interval '25 seconds', 'T-5' FROM devices WHERE sn = 'QR_E2E_01';
   v := qrbox_link_poll('QR_E2E_01', 'test-fw');
   out := out || pg_temp.chk('expired command not handed', jsonb_array_length(v->'commands') = 0, v::TEXT);
   PERFORM * FROM qrbox_sweep_claim() x WHERE x.id = c;
@@ -82,6 +99,11 @@ BEGIN
   SELECT status INTO s FROM qrbox.payments WHERE id = c;
   out := out || pg_temp.chk('5 failed voids -> VOID_FAILED + CRITICAL',
     s = 'VOID_FAILED' AND EXISTS (SELECT 1 FROM app_error_logs WHERE error_code = 'QRBOX_VOID_FAILED' AND context->>'payment_id' = c::TEXT), s);
+  -- photos only from our bucket; a switched-off machine's sticker is not in use
+  out := out || pg_temp.chk('foreign photo URL refused', NOT qrbox.photo_ok('https://evil.example/x.jpg')
+    AND qrbox.photo_ok('https://ttbtxxpnvkcbyugzdqfw.supabase.co/storage/v1/object/public/ad-media/x/qr-machines/a.jpg'), NULL);
+  UPDATE qrbox.machines SET is_active = false WHERE id = m2;
+  out := out || pg_temp.chk('switched-off machine: sticker not in use', qrbox_info(tok2) IS NULL, NULL);
   -- offline box: no open
   UPDATE qrbox.payments SET status = 'FAILED' WHERE device_sn = 'QR_E2E_01' AND status IN ('OPEN', 'PAID', 'SENT');
   UPDATE qrbox.boxes SET last_seen = now() - interval '2 minutes' WHERE device_sn = 'QR_E2E_01';

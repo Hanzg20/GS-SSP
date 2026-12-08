@@ -211,9 +211,13 @@ export default function QrApp({ token }) {
     <div className="min-h-screen bg-paper">
       <div className="max-w-md mx-auto px-4 pb-10">
         <header className="pt-6 pb-5 flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-black text-ink leading-tight">{info?.name || 'Aegis QR'}</h1>
-            {info?.store && <p className="text-base font-bold text-slate-500">{info.store}</p>}
+          <div className="flex items-center gap-3 min-w-0">
+            {info?.image_url && <img src={info.image_url} alt="" className="w-20 h-20 rounded-2xl object-cover shrink-0 bg-slate-100" />}
+            <div className="min-w-0">
+              <h1 className="text-3xl font-black text-ink leading-tight">{info?.name || 'Aegis QR'}</h1>
+              {info?.info && <p className="text-lg font-bold text-slate-600">{info.info}</p>}
+              {info?.store && <p className="text-base font-bold text-slate-500">{info.store}</p>}
+            </div>
           </div>
           <select value={LANG} onChange={(e) => pickLang(e.target.value)}
             className="mt-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold" disabled={state === 'paying'}>

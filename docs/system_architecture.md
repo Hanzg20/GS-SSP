@@ -1729,4 +1729,6 @@ EdgeNexus 现有：每 2–5 秒轮询 `device_commands`（直连 Supabase REST�
 | 4G 版（Cat-1 模块，PPP） | 户外很多地方没有 Wi-Fi |
 | OLED 显示二维码对应的机器名、在线状态、"已付款，启动中" | 现场排障；顾客看得到在启动 |
 
+**一个盒子带三台机器（2026-12-07，迁移 `2026-12-07_aegis_qr_machines.sql`，已应用）**：参考 StreamPay 洗衣店广告。EdgeNexus 3 个输出各接一台机器，表 `qrbox.machines`（每个输出一行：自己的二维码令牌、名称、型号说明、照片、脉冲宽度 / 间隔、可卖套餐、启用）；原来每个盒子的二维码搬到它的输出 1，旧贴纸照常能用。"同时只能启动一次"改为按机器算，同一盒子的两台机器可以同时启动；输出口由机器决定（套餐不再设输出）。照片在 Cael 上传到 `ad-media/<org>/qr-machines/`，只接受这个存储桶的地址。顾客页显示照片和型号说明。盒子通信协议不变（命令本来就带 output / pulse_ms / gap_ms）。验证：状态检查 28 项、Cael RPC 8 项全过；沙箱真付款 $3 扫第二台机器的码 → 模拟盒子输出 2、12 个脉冲 × 300 ms → 已启动。
+
 **第 2 期已写（2026-12-07，gs-EdgeNexus 5e36325，固件 v1.1.0）**：组件 `firmware/components/qrbox`，NVS 模式 `qrbox` / `wash`（默认 wash，洗车路径不变）。已做：`qrbox-link` 签名轮询与回报（双向 HMAC，无服务器签名的应答不理；时钟用 SNTP，再用服务器应答时间校准，第一次 401 用 `Date` 头）、脉冲一开始就回 STARTED（送不出去重发 60 秒）、过期回 EXPIRED、上一位顾客的脉冲没发完就等、但不超过截止时间；发脉冲前把命令号写入 NVS，断电重启不会再启动一次、只补 STARTED；不跑 PAX / `device_commands` / 断网补传；Wi-Fi 每 30 秒重连；OLED 显示 SN / 在线 / 脉冲进度；串口设置命令（`wifi` / `sn` / `qrkey` / `mode` / `status` / `reboot`）；`relay_activate_pulses` 按每台盒子的脉冲宽度 / 间隔。ESP-IDF 5.3 编译无警告；**还没在板子上跑过**，台架测试清单在 gs-EdgeNexus `docs/GS-EN-DevManual.md` §6。未做：4G 版、机器运行信号（光耦输入）回报。
