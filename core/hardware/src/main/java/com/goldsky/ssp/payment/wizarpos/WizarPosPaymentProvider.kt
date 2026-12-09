@@ -326,6 +326,7 @@ class WizarPosPaymentProvider(private val terminal: POSTerminal?) : IPaymentProv
         try {
             val reply = send(json.encodeToString(request))
             if (reply == Reply.NotSent) {
+                noteFailure(originalRef, request.TransType, "Payment service busy (P3 handshake no reply)")
                 callback.onFailure("Payment service busy (P3 handshake no reply)", true)
                 return
             }
@@ -420,12 +421,20 @@ class WizarPosPaymentProvider(private val terminal: POSTerminal?) : IPaymentProv
             } else if (request.TransType == "Purchase") {
                 resolveSilentSale(originalRef, callback)
             } else {
+                noteFailure(originalRef, request.TransType, "Communication Timeout (P3)")
                 callback.onFailure("Communication Timeout (P3)", true)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Execute error: ${e.message}")
+            noteFailure(originalRef, request.TransType, "Internal Error: ${e.message}")
             callback.onFailure("Internal Error: ${e.message}", true)
         }
+    }
+
+    /** A failure PAYWizard gave no answer for, kept on the row like a decline ("<TransType>Failed"). */
+    private fun noteFailure(ref: String, transType: String?, message: String) {
+        if (transType == null || transType == "Settle") return
+        runCatching { PaymentResponses.listener?.invoke(ref, "${transType}Failed", PaymentResponses.failure(message)) }
     }
 
     /**
@@ -449,6 +458,7 @@ class WizarPosPaymentProvider(private val terminal: POSTerminal?) : IPaymentProv
                     return
                 }
                 IPaymentProvider.QueryResult.NotFound -> {
+                    noteFailure(ref, "Purchase", "No answer to the sale; PAYWizard has no record of it (not charged)")
                     callback.onFailure("Payment not completed: the card terminal has no record of it", isHardwareFault = true)
                     return
                 }
@@ -456,6 +466,7 @@ class WizarPosPaymentProvider(private val terminal: POSTerminal?) : IPaymentProv
             }
             if (attempt < SILENT_SALE_QUERIES - 1) kotlinx.coroutines.delay(SILENT_SALE_QUERY_GAP_MS)
         }
+        noteFailure(ref, "Purchase", "No answer to the sale and PAYWizard could not say what became of it (may be charged)")
         callback.onResultUnknown("The card terminal didn't give a result -- the card MAY have been charged. " +
             "Don't charge again: check the card terminal's screen or its transaction list first.")
     }

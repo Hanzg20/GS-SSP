@@ -33,4 +33,12 @@ class PaymentResponsesTest {
         assertNull(PaymentResponses.sanitize("not json"))
         assertNull(PaymentResponses.sanitize("[1,2]"))
     }
+
+    @Test
+    fun `a failure with no answer keeps its message as a not-approved answer`() {
+        val f = PaymentResponses.failure("Communication Timeout (P3)")
+        assertEquals("false", f["TransResult"]!!.jsonPrimitive.content)
+        assertEquals("Communication Timeout (P3)", f["RespDesc"]!!.jsonPrimitive.content)
+        assertEquals("true", f["NoAnswer"]!!.jsonPrimitive.content)
+    }
 }

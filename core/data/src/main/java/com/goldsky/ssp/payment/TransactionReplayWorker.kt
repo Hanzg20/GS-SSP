@@ -90,6 +90,13 @@ class TransactionReplayWorker(appContext: Context, params: WorkerParameters) : C
                             true // malformed entry, drop it rather than retry forever
                         }
                     }
+                    // Its row's "insert" may still be queued ahead of it: kept until it lands (3 days at most).
+                    "acquirer_response" -> {
+                        val ref = op.ecrRefNum; val key = op.status; val answer = op.answer
+                        if (ref != null && key != null && answer != null) {
+                            TransactionRepository.acquirerReplayDone(TransactionRepository.recordAcquirerResponseRemote(ref, key, answer), op.queuedAt)
+                        } else true
+                    }
                     else -> true // unknown op type, drop it
                 }
             }

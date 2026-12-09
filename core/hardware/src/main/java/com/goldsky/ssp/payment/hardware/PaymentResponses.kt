@@ -32,6 +32,16 @@ object PaymentResponses {
         })
     }.getOrNull()
 
+    /**
+     * A payment that failed without an answer from the payment app (no reply, timeout, error on our
+     * side): kept as "<TransType>Failed" so a declined row still says why (2026-12-09).
+     */
+    fun failure(message: String): JsonObject = JsonObject(mapOf(
+        "TransResult" to JsonPrimitive(false),
+        "RespDesc" to JsonPrimitive(message),
+        "NoAnswer" to JsonPrimitive(true),
+    ))
+
     fun maskPan(s: String): String {
         val digits = s.count { it.isDigit() }
         if (digits < 12) return s

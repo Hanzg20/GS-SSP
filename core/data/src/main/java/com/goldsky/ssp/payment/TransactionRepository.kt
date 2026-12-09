@@ -414,17 +414,44 @@ object TransactionRepository {
     private data class AcquirerParams(val p_ref: String, val p_type: String, val p_response: kotlinx.serialization.json.JsonObject)
 
     /**
-     * Adds an approved payment-app answer to the row [ref] (transactions.acquirer_response, by
-     * TransType). No row yet = nothing (an app that writes its row after the payment sends the
-     * answers with it). Best effort: never blocks or fails a sale.
+     * Adds a payment-app answer to the row [ref] (approved, declined -- "<TransType>Declined" -- or a
+     * failure with no answer, "<TransType>Failed"), moved server-side into transaction_payment_answers.
+     * Best effort, never blocks or fails a sale. Queued when it can't land now -- the terminal is
+     * offline, or its row isn't in the cloud yet (its insert is queued too): declines while offline
+     * used to lose their reason (253 2026-11-29, 254 2026-12-03).
      */
-    suspend fun recordAcquirerResponse(ref: String, type: String, answer: kotlinx.serialization.json.JsonObject) =
+    suspend fun recordAcquirerResponse(ref: String, type: String, answer: kotlinx.serialization.json.JsonObject, filesDir: java.io.File? = null) =
         withContext(Dispatchers.IO) {
             if (CoreConfig.isMock) return@withContext
-            runCatching {
-                SupabaseClientProvider.client.postgrest.rpc("device_record_acquirer_response", AcquirerParams(ref, type, answer))
-            }.onFailure { Log.w(TAG, "Acquirer answer for $ref not recorded: ${it.message}") }
+            val updated = recordAcquirerResponseRemote(ref, type, answer)
+            if (filesDir != null && (updated == null || updated == 0)) {
+                OfflineQueueManager.enqueue(filesDir, PendingOp(
+                    type = "acquirer_response", ecrRefNum = ref, status = type, answer = answer, queuedAt = System.currentTimeMillis()))
+                Log.i(TAG, "Acquirer answer for $ref queued (${if (updated == null) "offline" else "row not in the cloud yet"})")
+            }
         }
+
+    /** Rows updated (0 = no such row of this terminal yet), null = not reached / refused. */
+    suspend fun recordAcquirerResponseRemote(ref: String, type: String, answer: kotlinx.serialization.json.JsonObject): Int? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val r = SupabaseClientProvider.client.postgrest.rpc("device_record_acquirer_response", AcquirerParams(ref, type, answer))
+                    .decodeAs<AcquirerResult>()
+                if (r.success) r.updated else null
+            }.onFailure { Log.w(TAG, "Acquirer answer for $ref not recorded: ${it.message}") }.getOrNull()
+        }
+
+    @Serializable
+    private data class AcquirerResult(val success: Boolean = false, val updated: Int = 0)
+
+    /** Replay of a queued answer: done once it lands, or after [ANSWER_GIVE_UP_MS] if its row never shows up. */
+    fun acquirerReplayDone(updated: Int?, queuedAt: Long?, now: Long = System.currentTimeMillis()): Boolean = when {
+        updated != null && updated > 0 -> true
+        queuedAt == null || now - queuedAt > ANSWER_GIVE_UP_MS -> true
+        else -> false
+    }
+
+    const val ANSWER_GIVE_UP_MS = 3L * 24 * 60 * 60 * 1000
 
     suspend fun recordTransactionRemote(record: TransactionRecord): Boolean = withContext(Dispatchers.IO) {
         if (CoreConfig.isMock) {

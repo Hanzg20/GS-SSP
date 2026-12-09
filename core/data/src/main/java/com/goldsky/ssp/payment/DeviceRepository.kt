@@ -89,10 +89,12 @@ object DeviceRepository {
      */
     fun init(context: Context) {
         appContext = context.applicationContext
-        // Every approved card answer (sanitised) onto its transaction row: the bank's own ids.
+        // Every card answer (sanitised; approved, declined or failed) onto its transaction row:
+        // the bank's own ids and reasons. Queued in filesDir when it can't land now.
+        val filesDir = context.applicationContext.filesDir
         com.goldsky.ssp.payment.hardware.PaymentResponses.listener = { ref, type, answer ->
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                TransactionRepository.recordAcquirerResponse(ref, type, answer)
+                TransactionRepository.recordAcquirerResponse(ref, type, answer, filesDir)
             }
         }
         cachedToken = prefs()?.getString(KEY_TOKEN, null)

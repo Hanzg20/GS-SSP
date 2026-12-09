@@ -10,7 +10,7 @@ import java.io.File
 
 @Serializable
 data class PendingOp(
-    val type: String, // "insert" | "insert_items" | "update_hw" | "update_status" | "delivery_paid" | "dine_payment" | "partial_refund" | "clock_in" | "clock_out"
+    val type: String, // "insert" | "insert_items" | "update_hw" | "update_status" | "delivery_paid" | "dine_payment" | "partial_refund" | "clock_in" | "clock_out" | "acquirer_response"
     val record: TransactionRecord? = null,
     // Only on "insert_items" ops (see TransactionRepository.recordItems).
     val items: List<TransactionItem>? = null,
@@ -43,7 +43,11 @@ data class PendingOp(
     // Only on "clock_in" / "clock_out" ops (TimeClockRepository): the person, the terminal's punch id, when.
     val staffId: String? = null,
     val punchRef: String? = null,
-    val punchAt: String? = null
+    val punchAt: String? = null,
+    // Only on "acquirer_response" ops (TransactionRepository.recordAcquirerResponse): ecrRefNum, status = the
+    // answer's key (e.g. "PurchaseDeclined"), the sanitised answer, and when it was queued (given up after 3 days).
+    val answer: kotlinx.serialization.json.JsonObject? = null,
+    val queuedAt: Long? = null
 )
 
 /**
