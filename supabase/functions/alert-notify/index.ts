@@ -1,8 +1,12 @@
-// Emails CRITICAL terminal alerts (app_error_logs) to operations.
+// Emails terminal faults (app_error_logs CRITICAL / WARNING) to operations,
+// service@goldsky.ca (owner, 2026-12-09).
 //
-// Trigger: a Supabase Database Webhook on app_error_logs INSERT that POSTs the
-// standard webhook payload ({type, table, record, ...}) here with header
-// `x-alert-secret: <ALERT_WEBHOOK_SECRET>`. verify_jwt is OFF (config.toml):
+// Caller: trigger app_error_logs_alert_mail (docs/migrations/2026-12-09_alert_email.sql)
+// POSTs {type: 'INSERT' | 'RECOVERED', record} here via pg_net with header
+// `x-alert-secret` (Vault `alert_webhook_secret` = function secret
+// ALERT_WEBHOOK_SECRET). RECOVERED = a DEVICE_OFFLINE row resolved by
+// device_offline_sweep because the terminal is heard from again. Test orgs
+// (organizations.name '测试 · ...') are not mailed. verify_jwt is OFF (config.toml):
 // the caller is the database, not a signed-in user, so that shared secret is
 // the only thing keeping this endpoint from being used to send mail.
 //
@@ -15,18 +19,32 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.14";
 
-// Same plain-words explanations CMP shows (DeviceAlertsPanel).
+// Same plain-words explanations Cael shows (DeviceAlertsPanel / translations.ts).
 const DESCRIPTIONS: Record<string, string> = {
   VOID_AND_REFUND_FAILED: "出货失败且自动撤销/退款均失败：客户已扣款，请在慧银商户后台退款（免刷卡）",
   HARDWARE_PULSE_FAIL: "洗车出货失败（已尝试自动撤销）",
   HARDWARE_PARTIAL_DISPENSE: "洗车只出了部分脉冲：客户服务不足额，需人工处理",
   TIMER_OUTPUT_START_FAIL: "按时服务未能启动（已尝试自动撤销）",
+  TIMER_OUTPUT_PARTIAL: "按时服务只发出部分投币脉冲：客户时长可能不足，需人工处理",
   PENDING_APPROVED_REVERSAL_FAILED: "崩溃遗留的已扣款交易自动撤销失败（多为已结算）：请在慧银商户后台退款（免刷卡）",
+  PENDING_APPROVED_REVIEW: "银行已扣款但设备未确认启动：请核实，需要时补偿或人工退款",
   PENDING_UNRESOLVED: "交易状态超过 24 小时无法确认：需人工核对",
+  MANUAL_REFUND_NEEDED: "已扣款但服务未完成（自动退款已关闭）：请人工退款或发补偿券",
   BATCH_CLOSE_GAVE_UP: "每日结算连续失败：资金未结算，需人工处理",
+  BATCH_CLOSE_FAILED: "结算失败（将自动重试）",
   CARD_READER_FAULT: "读卡/支付服务故障：终端无法刷卡",
+  IDTECH_HARDWARE_FAULT: "读卡/支付服务故障：终端无法刷卡",
+  SCANNER_FAULT: "扫码器无法启动：顾客扫不了优惠券和会员码",
+  VIP_LOAD_REJECTED: "VIP 充值被服务器拒绝，已自动撤销付款",
+  VIP_LOAD_UNCONFIRMED: "VIP 充值未确认：顾客已付款，终端未收到入账结果",
   APP_CRASH: "终端应用崩溃（已自动重启）",
+  DEVICE_OFFLINE: "终端掉线：30 分钟没有心跳（断网 / 断电 / 死机），顾客可能无法付款",
+  NETWORK_OFFLINE: "终端曾断网（现已恢复），断网期间不收款",
+  KIOSK_COVERED_AT_BOOT: "开机后终端应用没在最前面（被别的界面挡住）",
+  KIOSK_FOCUS_LOST: "终端应用被别的界面挡住超过 10 秒",
 };
+
+const CAEL_URL = "https://cael.si-sky.com";
 
 // One mail per device + code per window, so a flapping fault doesn't flood.
 const DEDUPE_MINUTES = 30;
@@ -41,10 +59,19 @@ Deno.serve(async (req: Request) => {
 
   const payload = await req.json().catch(() => null);
   const alert = payload?.record;
-  if (payload?.type !== "INSERT" || !alert) return new Response("ignored", { status: 200 });
-  if (alert.severity !== "CRITICAL") return new Response("not critical", { status: 200 });
+  const recovered = payload?.type === "RECOVERED";
+  if (!alert || (payload?.type !== "INSERT" && !recovered)) return new Response("ignored", { status: 200 });
+  if (alert.severity !== "CRITICAL" && alert.severity !== "WARNING") return new Response("not a fault", { status: 200 });
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+  const { data: device } = await supabase
+    .from("devices")
+    .select("sn, alias, org_id, loc_id, organizations(name), locations(name, address)")
+    .eq("sn", alert.device_sn)
+    .maybeSingle();
+  const org = (device as any)?.organizations?.name ?? "";
+  if (org.startsWith("测试")) return new Response("test org", { status: 200 });
 
   const since = new Date(new Date(alert.created_at).getTime() - DEDUPE_MINUTES * 60_000).toISOString();
   const { data: recent } = await supabase
@@ -52,38 +79,40 @@ Deno.serve(async (req: Request) => {
     .select("id")
     .eq("device_sn", alert.device_sn)
     .eq("error_code", alert.error_code)
-    .eq("severity", "CRITICAL")
+    .eq("severity", alert.severity)
     .gte("created_at", since)
     .lt("id", alert.id)
     .limit(1);
-  if (recent && recent.length > 0) {
+  if (!recovered && recent && recent.length > 0) {
     console.log(`[alert-notify] ${alert.device_sn} ${alert.error_code} already mailed within ${DEDUPE_MINUTES} min`);
     return new Response("deduplicated", { status: 200 });
   }
 
-  const { data: device } = await supabase
-    .from("devices")
-    .select("sn, alias, org_id, loc_id, organizations(name), locations(name, address)")
-    .eq("sn", alert.device_sn)
-    .maybeSingle();
-
   const deviceName = device?.alias || alert.device_sn;
-  const org = (device as any)?.organizations?.name ?? "";
   const loc = (device as any)?.locations;
   const when = new Date(alert.created_at).toLocaleString("zh-CN", { timeZone: "America/Toronto" });
   const what = DESCRIPTIONS[alert.error_code] ?? alert.error_code;
 
-  const subject = `[GoldSky 告警] ${what} — ${deviceName}${org ? ` (${org})` : ""}`;
+  const level = alert.severity === "CRITICAL" ? "告警" : "提醒";
+  const subject = recovered
+    ? `[GoldSky 恢复] 终端已重新上线 — ${deviceName}${org ? ` (${org})` : ""}`
+    : `[GoldSky ${level}] ${what} — ${deviceName}${org ? ` (${org})` : ""}`;
+  const back = recovered
+    ? new Date(alert.resolved_at ?? Date.now()).toLocaleString("zh-CN", { timeZone: "America/Toronto" })
+    : null;
   const text = [
-    `时间：${when}（多伦多时间）`,
+    recovered ? `终端已重新上线：${back}（多伦多时间）` : null,
+    `${recovered ? "掉线告警时间" : "时间"}：${when}（多伦多时间）`,
     `设备：${deviceName}（SN ${alert.device_sn}）`,
     org ? `商户：${org}` : null,
     loc ? `门店：${loc.name ?? ""} ${loc.address ?? ""}`.trim() : null,
-    `告警：${what}`,
+    `${recovered ? "原告警" : level}：${what}`,
     `代码：${alert.error_code}`,
     alert.stack_trace ? `详情：${String(alert.stack_trace).slice(0, 1000)}` : null,
     "",
-    "请到 CMP（https://cmp.goldsky.ca）设备管理页处理，处理后标记为已处理。",
+    recovered
+      ? `掉线告警已自动标为已处理。掉线期间的交易请到 Cael（${CAEL_URL}）核对。`
+      : `请到 Cael（${CAEL_URL}）设备管理页处理，处理后标记为已处理。`,
   ].filter((l) => l !== null).join("\n");
 
   const port = Number(Deno.env.get("SMTP_PORT") ?? "465");
@@ -92,6 +121,9 @@ Deno.serve(async (req: Request) => {
     port,
     secure: port === 465,
     auth: { user: Deno.env.get("SMTP_USER"), pass: Deno.env.get("SMTP_PASS") },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 15000,
   });
 
   try {
@@ -105,6 +137,6 @@ Deno.serve(async (req: Request) => {
     console.error(`[alert-notify] send failed for alert ${alert.id}: ${e}`);
     return new Response("send failed", { status: 500 });
   }
-  console.log(`[alert-notify] mailed alert ${alert.id} (${alert.error_code}, ${alert.device_sn})`);
+  console.log(`[alert-notify] mailed alert ${alert.id} (${recovered ? "RECOVERED " : ""}${alert.error_code}, ${alert.device_sn})`);
   return new Response("sent", { status: 200 });
 });

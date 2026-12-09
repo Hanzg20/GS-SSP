@@ -229,7 +229,7 @@ Nobody registers these automatically — it's each app shell's `MainActivity.onC
 - `ShadowManager` — device shadow (desired/reported state) sync, versioned.
 - `HeartbeatWorker` — periodic WorkManager heartbeat/telemetry reporting.
 - `RemoteCommandManager` — subscribes to Supabase Realtime for remote commands (reboot, lock, etc.).
-- `DiagnosticManager` — captures/reports error and maintenance events for remote troubleshooting.
+- `DiagnosticManager` — captures/reports error and maintenance events for remote troubleshooting. Every CRITICAL / WARNING row in `app_error_logs` is emailed to service@goldsky.ca (2026-12-09: trigger -> `alert-notify`, 30 min dedupe, test orgs skipped), and pg_cron `device-offline-sweep` adds DEVICE_OFFLINE for an Aegis terminal of a real store silent 30 min (+ a "back online" mail) -- `docs/migrations/2026-12-09_alert_email.sql`.
 - `DeviceAccessManager` — process-wide lock/unlock state machine (remote LOCK command + admin `devices.is_active`), persisted so a remote lock survives a process restart.
 - `KeyHealthMonitor` — tracks PAX POSLink result codes for signs that DUKPT/PIN-pad key injection is unhealthy and gates further card-present transactions until reset.
 - `OfflineQueueManager`, `VipRepository`, `AdManager`/`AdSyncWorker`, `AnalyticsManager`, `CouponRepository` — offline transaction queue, VIP/membership, ad playlist sync, analytics, coupons.
