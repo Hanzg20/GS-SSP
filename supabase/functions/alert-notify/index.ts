@@ -5,8 +5,11 @@
 // POSTs {type: 'INSERT' | 'RECOVERED', record} here via pg_net with header
 // `x-alert-secret` (Vault `alert_webhook_secret` = function secret
 // ALERT_WEBHOOK_SECRET). RECOVERED = a DEVICE_OFFLINE row resolved by
-// device_offline_sweep because the terminal is heard from again. Test orgs
-// (organizations.name '测试 · ...') are not mailed. verify_jwt is OFF (config.toml):
+// device_offline_sweep because the terminal is heard from again.
+// Recipients are set in Cael (Devices > fault email): ops_alert_email_to answers
+// GoldSky operations' list (never for test orgs '测试 · ...') plus the merchant's
+// own, each with its own WARNING / offline switches
+// (docs/migrations/2026-12-09_alert_email_settings.sql). verify_jwt is OFF (config.toml):
 // the caller is the database, not a signed-in user, so that shared secret is
 // the only thing keeping this endpoint from being used to send mail.
 //
@@ -14,7 +17,7 @@
 // emails, but Auth's SMTP settings aren't readable from functions, so the
 // same values are set again as function secrets:
 //   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
-//   ALERT_EMAIL_TO   (comma-separated; default service@goldsky.ca)
+//   ALERT_EMAIL_TO   only if the settings can't be read (comma-separated; default service@goldsky.ca)
 //   ALERT_WEBHOOK_SECRET
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.14";
@@ -71,7 +74,16 @@ Deno.serve(async (req: Request) => {
     .eq("sn", alert.device_sn)
     .maybeSingle();
   const org = (device as any)?.organizations?.name ?? "";
-  if (org.startsWith("测试")) return new Response("test org", { status: 200 });
+
+  const { data: to, error: toErr } = await supabase.rpc("ops_alert_email_to", {
+    p_device_sn: alert.device_sn, p_severity: alert.severity, p_code: alert.error_code,
+  });
+  // Settings unreadable: still tell operations rather than lose a fault mail.
+  const recipients: string[] = toErr
+    ? (Deno.env.get("ALERT_EMAIL_TO") ?? "service@goldsky.ca").split(",").map((x) => x.trim())
+    : (to ?? []);
+  if (toErr) console.error(`[alert-notify] recipients unreadable, using fallback: ${toErr.message}`);
+  if (recipients.length === 0) return new Response("no recipients", { status: 200 });
 
   const since = new Date(new Date(alert.created_at).getTime() - DEDUPE_MINUTES * 60_000).toISOString();
   const { data: recent } = await supabase
@@ -129,7 +141,7 @@ Deno.serve(async (req: Request) => {
   try {
     await transport.sendMail({
       from: Deno.env.get("SMTP_FROM") ?? Deno.env.get("SMTP_USER"),
-      to: (Deno.env.get("ALERT_EMAIL_TO") ?? "service@goldsky.ca").split(",").map((s) => s.trim()),
+      to: recipients,
       subject,
       text,
     });
@@ -137,6 +149,6 @@ Deno.serve(async (req: Request) => {
     console.error(`[alert-notify] send failed for alert ${alert.id}: ${e}`);
     return new Response("send failed", { status: 500 });
   }
-  console.log(`[alert-notify] mailed alert ${alert.id} (${recovered ? "RECOVERED " : ""}${alert.error_code}, ${alert.device_sn})`);
+  console.log(`[alert-notify] mailed alert ${alert.id} (${recovered ? "RECOVERED " : ""}${alert.error_code}, ${alert.device_sn}) to ${recipients.length}`);
   return new Response("sent", { status: 200 });
 });
