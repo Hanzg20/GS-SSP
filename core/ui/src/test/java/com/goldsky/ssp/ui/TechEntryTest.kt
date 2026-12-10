@@ -51,6 +51,37 @@ class TechEntryTest {
         repeat(8) { assertFalse(s.tap(bl, it * 100L)) }
     }
 
+    @Test fun bottomZigzagOpens() {
+        val s = CornerSequence(order = CornerSequence.BOTTOM_ZIGZAG)
+        assertFalse(s.tap(bl, 0)); assertFalse(s.tap(br, 400)); assertFalse(s.tap(bl, 800))
+        assertTrue(s.tap(br, 1200))
+    }
+
+    @Test fun bottomZigzagNeedsNoTopCorner() {
+        val s = CornerSequence(order = CornerSequence.BOTTOM_ZIGZAG)
+        s.tap(bl, 0); s.tap(br, 400); s.tap(tl, 600); s.tap(bl, 800)
+        assertFalse(s.tap(br, 1200))
+    }
+
+    @Test fun bottomZigzagTooSlowDoesNot() {
+        val s = CornerSequence(order = CornerSequence.BOTTOM_ZIGZAG)
+        s.tap(bl, 0); s.tap(br, 2000); s.tap(bl, 4000)
+        assertFalse(s.tap(br, 6000))
+    }
+
+    @Test fun bottomZigzagRestartsFromBottomLeft() {
+        val s = CornerSequence(order = CornerSequence.BOTTOM_ZIGZAG)
+        s.tap(bl, 0); s.tap(br, 400); s.tap(br, 600)          // broken
+        s.tap(bl, 800); s.tap(br, 1200); s.tap(bl, 1600)
+        assertTrue(s.tap(br, 2000))
+    }
+
+    @Test fun fourCornersStillOpenTheDefault() {
+        val s = CornerSequence(order = CornerSequence.BOTTOM_ZIGZAG)
+        s.tap(tl, 0); s.tap(tr, 400); s.tap(br, 800)
+        assertFalse(s.tap(bl, 1200))
+    }
+
     @Test fun pinMustBeSixToEightDigits() {
         assertFalse(TechPin.accepts("1234", "1234"))
         assertFalse(TechPin.accepts("", null))

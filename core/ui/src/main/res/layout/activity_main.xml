@@ -322,33 +322,42 @@
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- ================== 4. VIP BANNER (New 15%) ================== -->
+    <!-- ================== 4. VIP BANNER ==================
+         Half the width, centred (owner 2026-12-10: smaller, and the bottom corners stay free for
+         the technician entry bottom-left / bottom-right / bottom-left / bottom-right). -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/layout_vip_banner"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginEnd="24dp"
-        android:layout_marginBottom="24dp"
+        android:layout_marginBottom="20dp"
         android:background="@drawable/bg_vip_banner"
         android:clickable="true"
         android:focusable="true"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintHeight_percent="0.12">
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintWidth_percent="0.5"
+        app:layout_constraintHeight_percent="0.09">
 
         <TextView
             android:id="@+id/tv_vip_banner_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:gravity="center"
+            android:maxLines="1"
+            app:autoSizeTextType="uniform"
+            app:autoSizeMinTextSize="8sp"
+            app:autoSizeMaxTextSize="@dimen/vip_banner_title_size"
             android:text="@string/vip_banner_title"
             android:textColor="@color/text_dark"
             android:textSize="@dimen/vip_banner_title_size"
             android:textStyle="bold"
-            app:layout_constraintBottom_toTopOf="@id/tv_vip_banner_sub"
+            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintVertical_chainStyle="packed" />
+            app:layout_constraintTop_toTopOf="parent"/>
 
         <TextView
             android:id="@+id/tv_vip_banner_sub"

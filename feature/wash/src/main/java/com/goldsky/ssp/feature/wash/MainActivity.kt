@@ -177,6 +177,8 @@ class MainActivity : BaseAdActivity() {
 
     // Technician/Maintenance Variables
     private val techEntry = com.goldsky.ssp.ui.CornerSequence()
+    /** Bottom corners only: bottom-left, bottom-right, bottom-left, bottom-right (owner 2026-12-10, 253's top quarter dead). Zones 12% of the short side: below the price cards (banner 9% + 20 dp), beside the half-width VIP banner, so a corner tap never starts a sale. */
+    private val techEntryBottom = com.goldsky.ssp.ui.CornerSequence(cornerFraction = 0.12f, order = com.goldsky.ssp.ui.CornerSequence.BOTTOM_ZIGZAG)
     private var isHighBrightness = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2362,17 +2364,21 @@ class MainActivity : BaseAdActivity() {
     }
 
     /**
-     * Technician menu: the four corners in order within 5 s, on Home only, then the PIN
-     * (com.goldsky.ssp.ui.CornerSequence). Only watches touches -- they still reach the
-     * screen. Dialogs have their own window, so taps on them never count.
+     * Technician menu: the four corners in order within 5 s, or the bottom corners
+     * bottom-left, bottom-right, bottom-left, bottom-right (the VIP banner leaves them free),
+     * on Home only, then the PIN (com.goldsky.ssp.ui.CornerSequence). Only watches touches --
+     * they still reach the screen. Dialogs have their own window, so taps on them never count.
      */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
         if (ev?.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             val home = !isWorking && !paymentInFlight && layoutPackageSelection.visibility == View.VISIBLE
             val root = window.decorView
-            if (!home) techEntry.reset()
-            else if (techEntry.onDown(ev.rawX, ev.rawY, root.width, root.height, android.os.SystemClock.elapsedRealtime())) {
-                showTechPinDialog()
+            if (!home) { techEntry.reset(); techEntryBottom.reset() }
+            else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val four = techEntry.onDown(ev.rawX, ev.rawY, root.width, root.height, now)
+                val bottom = techEntryBottom.onDown(ev.rawX, ev.rawY, root.width, root.height, now)
+                if (four || bottom) { techEntry.reset(); techEntryBottom.reset(); showTechPinDialog() }
             }
         }
         return super.dispatchTouchEvent(ev)
