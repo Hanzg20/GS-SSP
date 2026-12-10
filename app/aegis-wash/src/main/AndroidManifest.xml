@@ -81,6 +81,8 @@
         <!-- WizarPosHoneywellScannerProvider binds this app's MainService
              directly to drive the bottom hardware scan engine. -->
         <package android:name="com.wizarpos.honeywell.scanner" />
+        <!-- System check opens WizarPOS's hardware self-check (touch screen test). -->
+        <package android:name="com.wizarpos.merchantselftest" />
     </queries>
 
     <!-- ID TECH NEO2 connects as a USB host peripheral -->

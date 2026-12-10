@@ -57,6 +57,8 @@
      <package android:name="com.cloudpos.scanserver" />
      <!-- AppSwitcher: technician switch to the other Aegis app. -->
         <package android:name="com.goldsky.ssp.aegis.wash" />
+        <!-- System check opens WizarPOS's hardware self-check (touch screen test). -->
+        <package android:name="com.wizarpos.merchantselftest" />
     </queries>
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />

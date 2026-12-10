@@ -72,7 +72,9 @@ class SystemCheckActivity : ComponentActivity() {
 
     private enum class Fix(val label: String) {
         NETWORK("网络 Wi-Fi / SIM / 有线"), HOME("默认桌面 Home app"), OVERLAY("悬浮窗权限 Overlay"),
-        DATE("日期和时间 Date & time"), DISPLAY("显示 Display"), SOUND("声音 Sound"), PAYWIZARD("PAYWizard (OPC)")
+        DATE("日期和时间 Date & time"), DISPLAY("显示 Display"), SOUND("声音 Sound"), PAYWIZARD("PAYWizard (OPC)"),
+        /** WizarPOS's own hardware self-check: Touch Screen, card readers, buttons, network (owner 2026-12-10). */
+        SELF_TEST("硬件自检 Self-check（触摸屏 Touch）")
     }
 
     private var refresh by mutableIntStateOf(0)
@@ -94,7 +96,7 @@ class SystemCheckActivity : ComponentActivity() {
                     else list.forEach { r -> CheckRow(r) }
                     Spacer(Modifier.height(8.dp))
                     Text("系统设置 System settings", color = muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Fix.values().filter { it != Fix.PAYWIZARD || opcInstalled() }.chunked(2).forEach { pair ->
+                    Fix.values().filter { (it != Fix.PAYWIZARD || opcInstalled()) && (it != Fix.SELF_TEST || selfTestInstalled()) }.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             pair.forEach { f ->
                                 OutlinedButton(onClick = { open(f) }, modifier = Modifier.weight(1f).height(48.dp)) {
@@ -238,6 +240,10 @@ class SystemCheckActivity : ComponentActivity() {
 
     private fun opcInstalled() = runCatching { packageManager.getPackageInfo("com.wizarpos.opc", 0); true }.getOrDefault(false)
 
+    /** WizarPOS self-check (Q3mini: MerchantSelfTest 1.9.x, no launcher icon; MAIN/DEFAULT, so it opens from here). */
+    private fun selfTestIntent() = Intent(Intent.ACTION_MAIN).setClassName(SELF_TEST_PKG, "$SELF_TEST_PKG.MainActivity")
+    private fun selfTestInstalled() = selfTestIntent().resolveActivity(packageManager) != null
+
     private fun open(f: Fix) {
         if (f == Fix.NETWORK) { NetworkSettings.open(this); return }
         val intent = when (f) {
@@ -247,10 +253,13 @@ class SystemCheckActivity : ComponentActivity() {
             Fix.DISPLAY -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
             Fix.SOUND -> Intent(Settings.ACTION_SOUND_SETTINGS)
             Fix.PAYWIZARD -> packageManager.getLaunchIntentForPackage("com.wizarpos.opc")
+            Fix.SELF_TEST -> selfTestIntent()
             Fix.NETWORK -> null
         }
         val target = intent?.takeIf { it.resolveActivity(packageManager) != null } ?: Intent(Settings.ACTION_SETTINGS)
         runCatching { startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { Log.w("SystemCheck", "Could not open ${f.name}: ${it.message}") }
     }
+
+    private companion object { const val SELF_TEST_PKG = "com.wizarpos.merchantselftest" }
 }

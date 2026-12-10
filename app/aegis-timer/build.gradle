@@ -11,7 +11,7 @@ if (localPropertiesFile.exists()) {
     localProperties.load(new FileInputStream(localPropertiesFile))
 }
 
-ext.appVersion = "1.2.15"
+ext.appVersion = "1.2.16"
 
 android {
     namespace 'com.goldsky.ssp.aegis.timer'

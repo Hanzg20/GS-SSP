@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
     // PIN pad is open (never cover those with ads).
     private val showPinState = mutableStateOf(false)
     private val techEntry = com.goldsky.ssp.ui.CornerSequence()
+    /** Bottom corners only, as Wash (owner 2026-12-10): bottom-left, bottom-right, bottom-left, bottom-right; 12% zones. */
+    private val techEntryBottom = com.goldsky.ssp.ui.CornerSequence(cornerFraction = 0.12f, order = com.goldsky.ssp.ui.CornerSequence.BOTTOM_ZIGZAG)
     private val techState = mutableStateOf(false)
     private val adHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val adRunnable = Runnable { launchAdsIfIdle() }
@@ -279,13 +281,17 @@ class MainActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
         com.goldsky.ssp.ui.BootFrontGuard.onTouch()
         resetAdTimer()
-        // Technician screen: the four corners in order within 5 s, on Home only, then the
+        // Technician screen: the four corners in order within 5 s, or bottom-left, bottom-right,
+        // bottom-left, bottom-right (2026-12-10), on Home only, then the
         // PIN (com.goldsky.ssp.ui.CornerSequence). Only watches -- the touch still lands.
         if (ev?.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             val root = window.decorView
-            if (!timerVm.canEnterTechMode || techState.value || showPinState.value) techEntry.reset()
-            else if (techEntry.onDown(ev.rawX, ev.rawY, root.width, root.height, android.os.SystemClock.elapsedRealtime())) {
-                showPinState.value = true
+            if (!timerVm.canEnterTechMode || techState.value || showPinState.value) { techEntry.reset(); techEntryBottom.reset() }
+            else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val four = techEntry.onDown(ev.rawX, ev.rawY, root.width, root.height, now)
+                val bottom = techEntryBottom.onDown(ev.rawX, ev.rawY, root.width, root.height, now)
+                if (four || bottom) { techEntry.reset(); techEntryBottom.reset(); showPinState.value = true }
             }
         }
         return super.dispatchTouchEvent(ev)
