@@ -75,6 +75,23 @@ Deno.serve(async (req: Request) => {
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
+  // Covered after boot but the kiosk screen is in front again: nothing to do, no mail (owner 2026-12-10).
+  // "back in front" = the guard brought it back itself. Otherwise (e.g. it stood back because the screen
+  // was touched) the terminal's own word decides: kiosk_in_front reported true around or after the alert;
+  // waits up to 20 s for a fresher one (pg_net gives the call 30 s).
+  if (!recovered && alert.error_code === "KIOSK_COVERED_AT_BOOT") {
+    if (String(alert.stack_trace ?? "").includes("back in front")) return new Response("back in front", { status: 200 });
+    const since = new Date(alert.created_at ?? Date.now()).getTime() - 60_000;
+    for (let i = 0; i < 3; i++) {
+      const { data: d } = await supabase.from("devices")
+        .select("kiosk_in_front, kiosk_front_reported_at").eq("sn", alert.device_sn).maybeSingle();
+      const at = d?.kiosk_front_reported_at ? new Date(d.kiosk_front_reported_at).getTime() : 0;
+      if (d?.kiosk_in_front === true && at >= since) return new Response("in front", { status: 200 });
+      if (d?.kiosk_in_front === false && at >= since + 60_000) break;
+      if (i < 2) await new Promise((r) => setTimeout(r, 10_000));
+    }
+  }
+
   const { data: device } = await supabase
     .from("devices")
     .select("sn, alias, org_id, loc_id, organizations(name), locations(name, address)")
