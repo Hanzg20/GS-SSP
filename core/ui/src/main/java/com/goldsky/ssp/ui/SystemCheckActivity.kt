@@ -74,7 +74,7 @@ class SystemCheckActivity : ComponentActivity() {
         NETWORK("网络 Wi-Fi / SIM / 有线"), HOME("默认桌面 Home app"), OVERLAY("悬浮窗权限 Overlay"),
         DATE("日期和时间 Date & time"), DISPLAY("显示 Display"), SOUND("声音 Sound"), PAYWIZARD("PAYWizard (OPC)"),
         /** WizarPOS's own hardware self-check: Touch Screen, card readers, buttons, network (owner 2026-12-10). */
-        SELF_TEST("硬件自检 Self-check（触摸屏 Touch）")
+        SELF_TEST("硬件自检 Self-check")
     }
 
     private var refresh by mutableIntStateOf(0)
@@ -146,8 +146,8 @@ class SystemCheckActivity : ComponentActivity() {
         rows += network()
         rows += cloud()
         if (opcInstalled() && DeviceRepository.getPersistedHardwareVendor().uppercase() == "WIZARPOS") {
-            val up = PayWizardGuard.portOpen()
-            rows += Row("刷卡服务 Card service (PAYWizard / OPC)", if (up) "运行中 Running (port 6031)" else "没有运行 Not running — 刷卡会失败 card sales will fail", up, Fix.PAYWIZARD)
+            val up = PayWizardGuard.reachable()
+            rows += Row("刷卡服务 Card service (PAYWizard / OPC)", if (up) "运行中 Running" else "没有运行 Not running — 刷卡会失败 card sales will fail", up, Fix.PAYWIZARD)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val held = runCatching { getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true }.getOrDefault(false)

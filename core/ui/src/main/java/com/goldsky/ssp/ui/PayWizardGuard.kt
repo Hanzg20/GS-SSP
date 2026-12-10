@@ -67,7 +67,7 @@ object PayWizardGuard {
      * OPC can take a sale: its AIDL service binds (AIDL mode has no socket, and binding
      * starts OPC without showing it) or its port answers (socket mode).
      */
-    private suspend fun reachable(): Boolean =
+    suspend fun reachable(): Boolean =
         com.goldsky.ssp.payment.wizarpos.WizarPosAidlClient.available() || portOpen()
 
     /** True when something accepts a connection on PAYWizard's port. */
