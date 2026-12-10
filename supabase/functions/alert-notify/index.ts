@@ -65,6 +65,13 @@ Deno.serve(async (req: Request) => {
   const recovered = payload?.type === "RECOVERED";
   if (!alert || (payload?.type !== "INSERT" && !recovered)) return new Response("ignored", { status: 200 });
   if (alert.severity !== "CRITICAL" && alert.severity !== "WARNING") return new Response("not a fault", { status: 200 });
+  // A terminal reports NETWORK_OFFLINE ("no network for Ns") on every reconnect. Mail it only for an
+  // outage of 30 min or more, the same bar as DEVICE_OFFLINE (owner 2026-12-10: a 10-min router
+  // restart mailed). Shorter ones stay in Cael.
+  if (alert.error_code === "NETWORK_OFFLINE") {
+    const secs = Number(/no network for (\d+)s/.exec(String(alert.stack_trace ?? ""))?.[1] ?? NaN);
+    if (Number.isFinite(secs) && secs < 30 * 60) return new Response("short outage", { status: 200 });
+  }
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
