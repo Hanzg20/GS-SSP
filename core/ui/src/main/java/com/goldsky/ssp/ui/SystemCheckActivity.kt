@@ -81,16 +81,23 @@ class SystemCheckActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Whole screen, bars hidden like the kiosk page: "the bottom half" below is then the
+        // screen's own bottom half, not a page shortened by the navigation bar.
+        KioskLock.fullScreen(window)
         setContent {
             var rows by remember { mutableStateOf<List<Row>?>(null) }
             LaunchedEffect(refresh) { rows = null; rows = check() }
-            Column(Modifier.fillMaxSize().background(bg).padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("系统检查 System check", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { refresh++ }) { Text("刷新 Refresh", color = amber) }
-                    TextButton(onClick = { finish() }) { Text("返回 Back", color = amber) }
-                }
+            // Every button in the bottom half of the screen (owner 2026-12-11: 253's top part
+            // doesn't answer touches): the list starts half a screen down so any row can be
+            // scrolled into the bottom half, and Refresh / Back are a bar at the bottom.
+            BoxWithConstraints(Modifier.fillMaxSize().background(bg)) {
+            val half = maxHeight / 2
+            Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.fillMaxWidth().height(half - 6.dp).padding(top = 12.dp), verticalArrangement = Arrangement.Bottom) {
+                        Text("系统检查 System check", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("往上滑，把要点的项目拉到下半屏 Scroll up to bring a row into the bottom half", color = muted, fontSize = 11.sp)
+                    }
                     val list = rows
                     if (list == null) Text("检查中… Checking…", color = muted, modifier = Modifier.padding(8.dp))
                     else list.forEach { r -> CheckRow(r) }
@@ -108,12 +115,20 @@ class SystemCheckActivity : ComponentActivity() {
                     }
                     Text("按返回键回到这里，会自动重新检查。Press Back to come back; the list re-checks.", color = muted, fontSize = 11.sp)
                 }
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { refresh++ }, modifier = Modifier.weight(1f).height(48.dp)) { Text("刷新 Refresh", color = amber, maxLines = 1) }
+                    OutlinedButton(onClick = { finish() }, modifier = Modifier.weight(1f).height(48.dp)) { Text("返回 Back", color = amber, maxLines = 1) }
+                }
+            }
             }
         }
     }
 
     // Back from a settings page: check again.
     override fun onRestart() { super.onRestart(); refresh++ }
+
+    // A settings page it opened may have brought the bars back.
+    override fun onResume() { super.onResume(); KioskLock.fullScreen(window) }
 
     @Composable
     private fun CheckRow(r: Row) {

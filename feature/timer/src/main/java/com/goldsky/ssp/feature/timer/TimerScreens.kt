@@ -226,33 +226,43 @@ private fun HomeScreen(
     version: String,
     onSelect: (TimerPackage) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        HomeHeader(s, gap = 6.dp)
-
-        Spacer(Modifier.height(14.dp))
-        val productName = s.packages.map { it.name }.distinct().singleOrNull() ?: "Self-Service"
-        Text(productName, color = TextHi, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(14.dp))
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (s.packages.isEmpty()) {
-                Text("Loading…", color = TextLo, modifier = Modifier.align(Alignment.Center))
-            } else {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    s.packages.take(3).forEach { pkg ->
-                        PackageCard(pkg, enabled = !s.locked && !s.offline, modifier = Modifier.weight(1f).fillMaxHeight()) { onSelect(pkg) }
-                    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val half = maxHeight / 2
+        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+            // Top half: name and picture only, nothing to tap (TOUCH_ZONE_NOTE).
+            Column(Modifier.fillMaxWidth().height(half).padding(top = 14.dp, bottom = 6.dp)) {
+                HomeHeader(s, gap = 6.dp)
+                Spacer(Modifier.height(8.dp))
+                val productName = s.packages.map { it.name }.distinct().singleOrNull() ?: "Self-Service"
+                Text(productName, color = TextHi, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    VacuumDrawing(false, Emerald, Modifier.fillMaxHeight().aspectRatio(1f))
                 }
             }
-            if (s.locked || s.offline) OutOfService(s.offline, Modifier.matchParentSize())
+            Box(Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp)) {
+                if (s.packages.isEmpty()) {
+                    Text("Loading…", color = TextLo, modifier = Modifier.align(Alignment.Center))
+                } else {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        s.packages.take(3).forEach { pkg ->
+                            PackageCard(pkg, enabled = !s.locked && !s.offline, modifier = Modifier.weight(1f).fillMaxHeight()) { onSelect(pkg) }
+                        }
+                    }
+                }
+                if (s.locked || s.offline) OutOfService(s.offline, Modifier.matchParentSize())
+            }
         }
-
-        Spacer(Modifier.height(12.dp))
         // No scan button on Home (owner, 2026-10-26): coupons / VIP codes are scanned on the
         // payment page, after the package is chosen -- as on Wash.
-        Row { Spacer(Modifier.weight(1f)); VersionText(version) }
+        VersionText(version, Modifier.align(Alignment.BottomEnd))
     }
 }
+
+/*
+ * TOUCH_ZONE_NOTE (owner 2026-12-11): every button of Timer -- customer pages, PIN pad and
+ * technician pages -- sits in the BOTTOM half of the screen. 253 (now the vacuum terminal)
+ * doesn't answer touches in its top part (2026-12-10), so the top half only shows things.
+ */
 
 /** Over the packages while new sales can't be taken (remote lock, or no network). */
 @Composable
@@ -279,33 +289,36 @@ private fun DualHomeScreen(
     version: String,
     onSelect: (TimerPackage, Bay?) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
-        HomeHeader(s, gap = 4.dp)
-        Spacer(Modifier.height(8.dp))
-        // No "Choose the number shown on your vacuum" line (owner, 2026-10-25): the big unit
-        // titles over each column say it.
-        val productName = s.packages.map { it.name }.distinct().singleOrNull() ?: "Self-Service"
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The package rows take the column's bottom part, which ends 16 dp (outer) + 10 dp
+        // (column padding) above the screen's bottom edge: start them at the screen's middle.
+        val actions = maxHeight / 2 - 26.dp
+        Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp)) {
+            HomeHeader(s, gap = 4.dp)
+            Spacer(Modifier.height(8.dp))
+            // No "Choose the number shown on your vacuum" line (owner, 2026-10-25): the big unit
+            // titles over each column say it.
+            val productName = s.packages.map { it.name }.distinct().singleOrNull() ?: "Self-Service"
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (s.packages.isEmpty()) {
-                Text("Loading…", color = TextLo, modifier = Modifier.align(Alignment.Center))
-            } else {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Unit 2 stands to the left of the terminal, unit 1 to the right (owner, 2026-10-26).
-                    listOf(Bay.TWO, Bay.ONE).forEach { bay ->
-                        BayColumn(bay, productName, s.bays[bay], s.pulses[bay.code], s.now, s.packages, enabled = !s.locked && !s.offline, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            onSelect(it, bay)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (s.packages.isEmpty()) {
+                    Text("Loading…", color = TextLo, modifier = Modifier.align(Alignment.Center))
+                } else {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Unit 2 stands to the left of the terminal, unit 1 to the right (owner, 2026-10-26).
+                        listOf(Bay.TWO, Bay.ONE).forEach { bay ->
+                            BayColumn(bay, productName, s.bays[bay], s.pulses[bay.code], s.now, s.packages, enabled = !s.locked && !s.offline, actions = actions, modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                onSelect(it, bay)
+                            }
                         }
                     }
                 }
+                if (s.locked || s.offline) OutOfService(s.offline, Modifier.matchParentSize())
             }
-            if (s.locked || s.offline) OutOfService(s.offline, Modifier.matchParentSize())
         }
-
-        Spacer(Modifier.height(8.dp))
         // No scan button on Home (owner, 2026-10-26): coupons / VIP codes are scanned on the
         // payment page, after the package is chosen -- as on Wash.
-        Row { Spacer(Modifier.weight(1f)); VersionText(version) }
+        VersionText(version, Modifier.align(Alignment.BottomEnd))
     }
 }
 
@@ -318,6 +331,7 @@ private fun BayColumn(
     now: Long,
     packages: List<TimerPackage>,
     enabled: Boolean,
+    actions: androidx.compose.ui.unit.Dp,
     modifier: Modifier,
     onSelect: (TimerPackage) -> Unit,
 ) {
@@ -348,23 +362,27 @@ private fun BayColumn(
                 BayRing(running, remaining, run?.totalMs ?: 0L, Color.White)
             }
         }
-        packages.take(3).forEach { pkg ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
-                    .clickable(enabled = enabled) { onSelect(pkg) }
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(formatPrice(pkg.priceCents), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    (if (running) "+" else "") + formatDuration(pkg.durationSec),
-                    color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f),
-                )
+        // The packages fill the bottom half of the screen ([actions] high), every one shown
+        // (the second one used to be pushed off the bottom on 253, 2026-12-11).
+        Column(Modifier.fillMaxWidth().height(actions).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            packages.take(3).forEach { pkg ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
+                        .clickable(enabled = enabled) { onSelect(pkg) }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(formatPrice(pkg.priceCents), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(
+                        (if (running) "+" else "") + formatDuration(pkg.durationSec),
+                        color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -378,7 +396,8 @@ private fun BayTitle(bay: Bay, productName: String) {
         if (left) BayArrow(left = true)
         Text(
             bay.title(productName),
-            color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+            // 18 sp: "VACUUM 2" and its arrow fit a half-width column on the ~320 dp screen.
+            color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
         if (!left) BayArrow(left = false)
@@ -425,15 +444,17 @@ private fun BayRing(running: Boolean, remaining: Long, totalMs: Long, color: Col
                 if (running) drawArc(color, -90f, 360f * animated, false, style = Stroke(stroke, cap = StrokeCap.Round))
             }
             // The vacuum station inside the ring: still when free, air streaming in while it runs.
+            // A small ring (the top half of a ~320 dp screen) has room for the words only.
+            val roomy = size >= 110.dp
             if (running) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    VacuumDrawing(true, color, Modifier.size(size * 0.42f))
-                    Text(formatClock(remaining), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    if (roomy) VacuumDrawing(true, color, Modifier.size(size * 0.42f))
+                    Text(formatClock(remaining), color = Color.White, fontSize = if (roomy) 30.sp else 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    VacuumDrawing(false, color, Modifier.size(size * 0.62f))
-                    Text("Available", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    if (roomy) VacuumDrawing(false, color, Modifier.size(size * 0.62f))
+                    Text("Available", color = Color.White, fontSize = if (roomy) 22.sp else 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -450,26 +471,26 @@ private fun PackageCard(pkg: TimerPackage, enabled: Boolean, modifier: Modifier,
             .clip(RoundedCornerShape(18.dp))
             .background(if (enabled) Amber else SurfaceHi)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 16.dp, horizontal = 8.dp),
+            .padding(vertical = 8.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Spacer(Modifier.height(4.dp))
+        // Sized for the bottom half of the screen (TOUCH_ZONE_NOTE).
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(formatPrice(pkg.priceCents), color = Ink, fontSize = 56.sp, fontWeight = FontWeight.ExtraBold)
-            Text(formatDuration(pkg.durationSec), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(formatPrice(pkg.priceCents), color = Ink, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(formatDuration(pkg.durationSec), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         Text(
-            "START", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().background(Ink, RoundedCornerShape(10.dp)).padding(vertical = 9.dp),
+            "START", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().background(Ink, RoundedCornerShape(10.dp)).padding(vertical = 6.dp),
         )
     }
 }
 
-/** Hidden technician entry: 3 taps within 2s on the version label (same gesture as wash). */
+/** The version, small, in the strip under the buttons (only a label: the technician entry is the corners). */
 @Composable
-private fun VersionText(version: String) {
-    Text("v$version", color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+private fun VersionText(version: String, modifier: Modifier = Modifier) {
+    Text("v$version", color = TextLo, fontSize = 10.sp, modifier = modifier.padding(end = 8.dp, bottom = 1.dp))
 }
 
 // ---- Paying -------------------------------------------------------------
@@ -533,33 +554,51 @@ private fun BayTag(bay: Bay, productName: String) {
  */
 @Composable
 private fun ChoosePayScreen(c: Screen.ChoosePay, onCard: () -> Unit, onScan: () -> Unit, onCancel: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        c.bay?.let { BayTag(it, c.pkg.name); Spacer(Modifier.height(6.dp)) }
-        Text(
-            stringResource(UiR.string.pay_title, formatPrice(c.pkg.priceCents)) + "  ·  " + formatDuration(c.pkg.durationSec),
-            color = TextHi, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
-        )
-        if (c.autoCardAt > 0L) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(UiR.string.pay_choose_or_card), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().background(Ink, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
-        c.notice?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                it, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().background(Coral, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
-            if (c.card) PayChoice(stringResource(UiR.string.btn_pay_card), stringResource(UiR.string.btn_pay_card_desc), Amber, Ink, onCard, c.autoCardAt)
-            if (c.scan) PayChoice(stringResource(UiR.string.btn_pay_code), stringResource(UiR.string.btn_pay_code_desc), Ink, Color.White, onScan)
-        }
-        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().height(50.dp), border = BorderStroke(2.dp, Ink)) {
-            Text("Cancel", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val half = maxHeight / 2
+        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Top half: what is being paid for, and why we're here -- nothing to tap (TOUCH_ZONE_NOTE).
+            Column(
+                Modifier.fillMaxWidth().height(half).padding(top = 12.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+            ) {
+                c.bay?.let { BayTag(it, c.pkg.name) }
+                Text(
+                    stringResource(UiR.string.pay_title, formatPrice(c.pkg.priceCents)) + "  ·  " + formatDuration(c.pkg.durationSec),
+                    color = TextHi, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                )
+                if (c.autoCardAt > 0L) {
+                    Text(
+                        stringResource(UiR.string.pay_choose_or_card), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().background(Ink, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                c.notice?.let {
+                    Text(
+                        it, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2,
+                        modifier = Modifier.fillMaxWidth().background(Coral, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            // Bottom half: card on top, then scan + cancel side by side (or cancel alone).
+            Column(Modifier.weight(1f).fillMaxWidth().padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (c.card) PayChoice(
+                    stringResource(UiR.string.btn_pay_card), stringResource(UiR.string.btn_pay_card_desc), Amber, Ink, onCard, c.autoCardAt,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (c.scan) PayChoice(
+                        stringResource(UiR.string.btn_pay_code), stringResource(UiR.string.btn_pay_code_desc), Ink, Color.White, onScan,
+                        modifier = Modifier.weight(1.7f).fillMaxHeight(), compact = true,
+                    )
+                    OutlinedButton(
+                        onClick = onCancel, modifier = Modifier.weight(1f).fillMaxHeight(), border = BorderStroke(2.dp, Ink),
+                        shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(4.dp),
+                    ) {
+                        Text("Cancel", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }
@@ -569,7 +608,10 @@ private fun ChoosePayScreen(c: Screen.ChoosePay, onCard: () -> Unit, onScan: () 
  * line under the title blinks "Card reader on in 3…" and a bar runs out along the bottom.
  */
 @Composable
-private fun PayChoice(title: String, sub: String, fill: Color, text: Color, onClick: () -> Unit, autoAt: Long = 0L) {
+private fun PayChoice(
+    title: String, sub: String, fill: Color, text: Color, onClick: () -> Unit, autoAt: Long = 0L,
+    modifier: Modifier = Modifier.fillMaxWidth(), compact: Boolean = false,
+) {
     var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     if (autoAt > 0L) {
         LaunchedEffect(autoAt) {
@@ -582,18 +624,21 @@ private fun PayChoice(title: String, sub: String, fill: Color, text: Color, onCl
         0.15f, 1f, infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "autoBlink",
     )
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(fill).clickable(onClick = onClick),
+        modifier.clip(RoundedCornerShape(16.dp)).background(fill).clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, color = text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text(title, color = text, fontSize = if (compact) 17.sp else 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             if (counting) {
                 Text(
                     stringResource(UiR.string.pay_card_auto_countdown, ((left + 999) / 1000).toInt()),
-                    color = text.copy(alpha = blink), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                    color = text.copy(alpha = blink), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                 )
             } else {
-                Text(sub, color = text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(sub, color = text, fontSize = if (compact) 11.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center)
             }
         }
         if (counting) {
@@ -748,38 +793,51 @@ private fun ResultScreen(accent: Color, glyph: String, title: String, body: Stri
 fun PinDialog(onDismiss: () -> Unit, onSubmit: (String) -> Boolean) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        // A window of its own: the activity's hidden system bars don't carry over.
-        val view = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.SideEffect {
-            com.goldsky.ssp.ui.KioskLock.fullScreen((view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window)
-        }
-        Column(
-            Modifier.width(300.dp).background(TechSurface, RoundedCornerShape(16.dp)).padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    // Drawn over the whole activity, not a Dialog window: a dialog is sized and placed by the
+    // system, so where its keys end up isn't ours to say. Title and digits in the top half,
+    // the keys in the bottom half, two rows of six (TOUCH_ZONE_NOTE).
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    run {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(TechBg)
+                // Touches stop here, never reach the page underneath.
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
-            Text("技术员 PIN", color = TechText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text(
-                if (pin.isEmpty()) "————" else "●".repeat(pin.length),
-                color = if (wrong) Coral else Amber, fontSize = 26.sp, modifier = Modifier.padding(vertical = 8.dp),
-            )
-            val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "✕", "0", "OK")
-            keys.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                    row.forEach { k ->
-                        Box(
-                            Modifier.size(width = 80.dp, height = 46.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (k == "OK") Amber else TechSurfaceHi)
-                                .clickable {
-                                    wrong = false
-                                    when (k) {
-                                        "✕" -> if (pin.isEmpty()) onDismiss() else pin = pin.dropLast(1)
-                                        "OK" -> if (!onSubmit(pin)) { wrong = true; pin = "" }
-                                        else -> if (pin.length < 8) pin += k
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(k, color = if (k == "OK") TechBg else TechText, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            val half = maxHeight / 2
+            Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.fillMaxWidth().height(half),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("技术员 PIN", color = TechText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (pin.isEmpty()) "————" else "●".repeat(pin.length),
+                        color = if (wrong) Coral else Amber, fontSize = 30.sp, modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Text("✕ 删除一位；没输入时 ✕ 关闭", color = TechTextLo, fontSize = 11.sp)
+                }
+                Column(
+                    Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(listOf("1", "2", "3", "4", "5", "6"), listOf("7", "8", "9", "0", "✕", "OK")).forEach { row ->
+                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { k ->
+                                Box(
+                                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp))
+                                        .background(if (k == "OK") Amber else TechSurfaceHi)
+                                        .clickable {
+                                            wrong = false
+                                            when (k) {
+                                                "✕" -> if (pin.isEmpty()) onDismiss() else pin = pin.dropLast(1)
+                                                "OK" -> if (!onSubmit(pin)) { wrong = true; pin = "" }
+                                                else -> if (pin.length < 8) pin += k
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(k, color = if (k == "OK") TechBg else TechText, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                            }
+                        }
                     }
                 }
             }
@@ -806,19 +864,18 @@ fun TechScreen(
     onSwitchApp: () -> Unit = {},
     onPaymentTests: () -> Unit = {},
 ) {
-    Column(Modifier.fillMaxSize().background(TechBg)) {
-        Row(
-            Modifier.fillMaxWidth().background(TechSurface).padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("技术员模式", color = TechText, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            switchTarget?.let { TextButton(onClick = onSwitchApp) { Text("切换到 $it", color = Amber) } }
-            TextButton(onClick = onPaymentTests) { Text("支付用例", color = Amber) }
-            TextButton(onClick = onExit) { Text("返回", color = Amber) }
-        }
-        // Everything below the bar scrolls as one page: on the Q3mini's ~480x480 screen the
+    BoxWithConstraints(Modifier.fillMaxSize().background(TechBg)) {
+    val half = maxHeight / 2
+    Column(Modifier.fillMaxSize()) {
+        // Everything above the bar scrolls as one page: on the Q3mini's ~480x480 screen the
         // panels above used to stay put and left the scrolling part a sliver (owner, 2026-10-20).
+        // The page starts half a screen down, so every control can be scrolled into the
+        // bottom half, and the bar with the buttons is at the bottom (TOUCH_ZONE_NOTE).
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().height(half).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.Bottom) {
+            Text("技术员模式", color = TechText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("按钮都在下半屏：往上滑，把要点的项目拉到下半屏再点。", color = TechTextLo, fontSize = 12.sp)
+        }
         // System check: network (Wi-Fi / SIM / Ethernet), card service, HOME, overlay, clock, screen, volume.
         val ctx = androidx.compose.ui.platform.LocalContext.current
         Row(
@@ -856,6 +913,20 @@ fun TechScreen(
             Box(Modifier.fillMaxWidth().height(420.dp)) { holdTest() }
         }
         }
+        Row(
+            Modifier.fillMaxWidth().background(TechSurface).padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            @Composable
+            fun BarButton(text: String, modifier: Modifier, onClick: () -> Unit) = OutlinedButton(
+                onClick = onClick, modifier = modifier.height(46.dp), contentPadding = PaddingValues(horizontal = 4.dp),
+                border = BorderStroke(1.dp, Amber),
+            ) { Text(text, color = Amber, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            switchTarget?.let { BarButton("切到 ${it.removePrefix("Aegis ")}", Modifier.weight(1.3f), onSwitchApp) }
+            BarButton("支付用例", Modifier.weight(1f), onPaymentTests)
+            BarButton("返回", Modifier.weight(1f), onExit)
+        }
+    }
     }
 }
 
@@ -1031,45 +1102,44 @@ private fun couponLabel(c: TimerViewModel.Pending.Coupon) = when (c.type) {
 private fun ConfirmScreen(c: Screen.Confirm, onConfirm: () -> Unit, onCancel: () -> Unit) {
     val vip = c.pending as? TimerViewModel.Pending.Vip
     val coupon = c.pending as? TimerViewModel.Pending.Coupon
-    Column(
-        Modifier.fillMaxSize().padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Surface)
-                .border(2.dp, SurfaceHi, RoundedCornerShape(22.dp)).padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(if (vip != null) "Pay with your VIP card?" else "Use this coupon?", color = TextHi, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            val unit = c.bay?.let { " · ${c.pkg.name} ${it.number}" } ?: ""
-            Text("${formatDuration(c.pkg.durationSec)} · ${formatPrice(c.pkg.priceCents)}$unit", color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(16.dp))
-            if (vip != null) {
-                Text(formatPrice(c.pkg.priceCents), color = Ink, fontSize = 46.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(6.dp))
-                val after = vip.balanceCents - c.pkg.priceCents
-                Text(
-                    if (after >= 0) "Balance ${formatPrice(vip.balanceCents)} → ${formatPrice(after)}" else "Balance ${formatPrice(vip.balanceCents)} is not enough",
-                    color = if (after >= 0) TextHi else Coral, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                )
-            } else if (coupon != null) {
-                Text(couponLabel(coupon), color = Emerald, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val half = maxHeight / 2
+        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Above the buttons: what will be spent -- nothing to tap (TOUCH_ZONE_NOTE).
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp, bottom = 8.dp).clip(RoundedCornerShape(22.dp)).background(Surface)
+                    .border(2.dp, SurfaceHi, RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(if (vip != null) "Pay with your VIP card?" else "Use this coupon?", color = TextHi, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                val unit = c.bay?.let { " · ${c.pkg.name} ${it.number}" } ?: ""
+                Text("${formatDuration(c.pkg.durationSec)} · ${formatPrice(c.pkg.priceCents)}$unit", color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Spacer(Modifier.height(4.dp))
-                Text(if (c.chargeCents <= 0) "FREE" else "Pay ${formatPrice(c.chargeCents)}", color = Ink, fontSize = 46.sp, fontWeight = FontWeight.ExtraBold)
+                if (vip != null) {
+                    Text(formatPrice(c.pkg.priceCents), color = Ink, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    val after = vip.balanceCents - c.pkg.priceCents
+                    Text(
+                        if (after >= 0) "Balance ${formatPrice(vip.balanceCents)} → ${formatPrice(after)}" else "Balance ${formatPrice(vip.balanceCents)} is not enough",
+                        color = if (after >= 0) TextHi else Coral, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                } else if (coupon != null) {
+                    Text(couponLabel(coupon), color = Emerald, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(if (c.chargeCents <= 0) "FREE" else "Pay ${formatPrice(c.chargeCents)}", color = Ink, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
             }
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(52.dp)) {
-                    Text("Cancel", color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            // The two buttons: well inside the bottom half.
+            Row(Modifier.fillMaxWidth().height(minOf(64.dp, half - 30.dp)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Text("Cancel", color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 Button(
                     onClick = onConfirm,
                     enabled = vip == null || vip.balanceCents >= c.pkg.priceCents,
                     colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Ink),
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) { Text("Confirm", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                ) { Text("Confirm", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

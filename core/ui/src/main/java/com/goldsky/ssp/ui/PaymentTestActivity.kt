@@ -47,6 +47,8 @@ class PaymentTestActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Whole screen, bars hidden like the kiosk page, so "the bottom half" is the screen's.
+        KioskLock.fullScreen(window)
         val sn = DeviceRepository.getPersistedDeviceSn() ?: "UNKNOWN"
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         val provider = runCatching {
@@ -76,23 +78,27 @@ class PaymentTestActivity : ComponentActivity() {
                 }
             }
 
-            Column(Modifier.fillMaxSize().background(bg).padding(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Payment test cases (AIDL)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text("$sn · v$version · passed ${results.values.count { it.status == Status.PASS }}/${PaymentTestSuite.cases.size}", color = muted, fontSize = 11.sp)
+            // Every button in the bottom half of the screen (owner 2026-12-11: 253's top part
+            // doesn't answer touches): the list starts half a screen down so any case can be
+            // scrolled into the bottom half; Upload / Close are a bar at the bottom.
+            BoxWithConstraints(Modifier.fillMaxSize().background(bg)) {
+            val half = maxHeight / 2
+            Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item(key = "header") {
+                        Column(Modifier.fillMaxWidth().height(half - 6.dp).padding(top = 10.dp), verticalArrangement = Arrangement.Bottom) {
+                            Text("Payment test cases (AIDL)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("$sn · v$version · passed ${results.values.count { it.status == Status.PASS }}/${PaymentTestSuite.cases.size}", color = muted, fontSize = 11.sp)
+                            when {
+                                enabled == null -> Text("Checking whether this terminal is a test terminal…", color = muted, fontSize = 13.sp)
+                                enabled == false -> Text(
+                                    "Not a test (UAT) terminal: the cases are disabled, their amounts would be real charges here (devices.payment_test_enabled).",
+                                    color = red, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                                )
+                                provider == null -> Text("No WizarPOS payment provider on this terminal.", color = red, fontSize = 13.sp)
+                            }
+                        }
                     }
-                    TextButton(onClick = { finish() }) { Text("Close", color = amber) }
-                }
-                when {
-                    enabled == null -> Text("Checking whether this terminal is a test terminal…", color = muted, fontSize = 13.sp)
-                    enabled == false -> Text(
-                        "This terminal is not flagged as a test (UAT) terminal, so the test cases are disabled: their amounts would be real charges here. Flag it in the cloud (devices.payment_test_enabled) to enable.",
-                        color = red, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                    provider == null -> Text("No WizarPOS payment provider on this terminal.", color = red, fontSize = 13.sp)
-                }
-                LazyColumn(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(PaymentTestSuite.cases, key = { it.id }) { c ->
                         val r = results[c.id]
                         Column(Modifier.fillMaxWidth().background(card, RoundedCornerShape(10.dp)).clickable { expanded = if (expanded == c.id) null else c.id }.padding(8.dp)) {
@@ -120,8 +126,10 @@ class PaymentTestActivity : ComponentActivity() {
                         }
                     }
                 }
-                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                uploadMsg?.let { Text(it, color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
+                        modifier = Modifier.weight(1f).height(48.dp),
                         onClick = {
                             val text = PaymentTestSuite.report(sn, version, results.values.sortedBy { it.at })
                             uploadMsg = "Uploading…"
@@ -131,9 +139,12 @@ class PaymentTestActivity : ComponentActivity() {
                         },
                         enabled = results.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = amber, contentColor = bg),
-                    ) { Text("Upload report", fontWeight = FontWeight.Bold) }
-                    uploadMsg?.let { Text(it, color = muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp)) }
+                    ) { Text("Upload report", fontWeight = FontWeight.Bold, maxLines = 1) }
+                    androidx.compose.material3.OutlinedButton(onClick = { finish() }, modifier = Modifier.weight(1f).height(48.dp)) {
+                        Text("Close", color = amber, fontWeight = FontWeight.Bold)
+                    }
                 }
+            }
             }
         }
     }
