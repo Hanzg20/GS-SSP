@@ -16,6 +16,7 @@ store, **测试 · 餐饮 · 通用（扫码点餐 / Arke 在线点餐 / Uber Ea
 | `bind-emulator.sql` | `-v store=e2e` moves the Ourea emulator (`devices.sn = 'unknown'`) into the store; `-v store=back` returns it to 测试 · Ourea / Iris 收银 · 通用 (GoldSky Test Store). |
 | `seed-western.sql` | Scenario store **测试 · Ourea 扫码点餐 · 西餐 Western Grill** (QR `west…01`–`04`): Canadian casual dining, doneness / side choices, full allergen + diet data, fr / zh names (2026-11-09). |
 | `seed-kebab.sql` | Scenario store **测试 · Ourea 扫码点餐 · 土耳其烤肉 Döner House** (QR `kbab…01`–`04`): halal Turkish menu, meat / base choices, platter for two, ar / fr / zh names; used for the full flow on the Ourea emulator (`bind-emulator.sql -v store=kebab`). |
+| `seed-ottawa-demo.sql` | Sales demo stores for Ottawa owners and Xiaohongshu screenshots (2026-11-18): **测试 · Ourea · 渥太华演示（中餐）** shown as "GoldSky 演示小馆" (QR `otwz…01`–`06`, demo photos) and **（中东）** shown as "GoldSky Demo Grill" (QR `otwl…01`–`06`, halal Lebanese menu), names in zh / en / fr / ar. `-v reset=1` clears their orders after a demo. |
 | `teardown.sql` | Removes the store completely. Card transactions are kept. |
 | `fake-printer.cjs` | Fake kitchen printer on :9100; prints each ticket as text. |
 | `../../web/ourea-scan/scripts/scan-e2e.mjs` | 32 server checks through the customer's anon RPCs. |
