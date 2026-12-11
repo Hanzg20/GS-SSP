@@ -16,6 +16,11 @@ import com.goldsky.ssp.feature.timer.MainActivity
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        // Another of our apps is this terminal's kiosk (it changed jobs, Timer left installed): stay out of its way.
+        com.goldsky.ssp.payment.DeviceRepository.anotherAppIsKiosk(context)?.let {
+            Log.i("BootReceiver", "$it is the kiosk here, not launching Timer")
+            return
+        }
         Log.i("BootReceiver", "Boot completed, launching Aegis Timer")
         runCatching {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

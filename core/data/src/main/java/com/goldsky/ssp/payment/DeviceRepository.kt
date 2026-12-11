@@ -435,6 +435,13 @@ object DeviceRepository {
     suspend fun registerDevice(sn: String, appVersion: String, serviceUnits: Int? = null): Boolean = withContext(Dispatchers.IO) {
         try {
             authenticateDevice()
+            appContext?.let { ctx ->
+                anotherAppIsKiosk(ctx)?.let { home ->
+                    // Its version / service units would overwrite the kiosk app's on the devices row.
+                    Log.i(TAG, "Not registering $appVersion: $home is this terminal's kiosk")
+                    return@withContext false
+                }
+            }
 
             val registration = DeviceRegistration(sn, appVersion, service_units = serviceUnits)
             // An upsert must be able to read the row it writes, and since 2026-10-13
@@ -480,6 +487,12 @@ object DeviceRepository {
      * [syncDeviceIdentity] (the RPC needs the device_auth_map link). False = not recorded.
      */
     suspend fun reportVertical(vertical: String): Boolean = withContext(Dispatchers.IO) {
+        appContext?.let { ctx ->
+            anotherAppIsKiosk(ctx)?.let { home ->
+                Log.i(TAG, "Not reporting $vertical: $home is this terminal's kiosk")
+                return@withContext false
+            }
+        }
         try {
             val r = SupabaseClientProvider.client.postgrest.rpc("device_set_vertical", VerticalParams(p_vertical = vertical))
                 .decodeAs<VerticalResult>()
@@ -491,6 +504,21 @@ object DeviceRepository {
             false
         }
     }
+
+    /**
+     * The package of ANOTHER of our apps when it is this terminal's default HOME (the kiosk), else
+     * null (this app is HOME, or no app of ours is). A terminal can keep a second Aegis app
+     * installed after it changed jobs (253, 2026-12-11: Wash left next to Timer when it moved to the
+     * vacuum); that app still starts at boot, and its registerDevice / reportVertical turned the
+     * devices row back to WASH 1.1.16 while Timer ran the vacuum. Only the kiosk app reports.
+     */
+    fun anotherAppIsKiosk(context: Context): String? = runCatching {
+        val home = context.packageManager.resolveActivity(
+            android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName
+        home?.takeIf { it != context.packageName && it in DeviceSecretProvider.APPS }
+    }.getOrNull()
 
     suspend fun syncDeviceIdentity(sn: String): SyncDeviceIdentityResult? = withContext(Dispatchers.IO) {
         try {
