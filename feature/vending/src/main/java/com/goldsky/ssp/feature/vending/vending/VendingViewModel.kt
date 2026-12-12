@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.goldsky.ssp.DeviceAdapter
+import com.goldsky.ssp.payment.DeviceRepository
+import com.goldsky.ssp.payment.DiagnosticManager
 import com.goldsky.ssp.payment.PaymentProviderFactory
 import com.goldsky.ssp.vending.db.VendingOrder
 import com.goldsky.ssp.vending.logic.*
@@ -123,6 +125,8 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         private const val TAG = "VendingVM"
         private const val DISPENSE_TIMEOUT_MS = 30_000L
+        /** The machine off the MDB bus this long = WARNING alert (mailed). */
+        private const val MACHINE_OFFLINE_ALERT_MS = 10 * 60_000L
         /** How long a card-first customer has to choose on the machine (owner, 2026-11-02). */
         const val SESSION_MS = 60_000L
         /**
@@ -195,10 +199,31 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
     private fun watchMachine() {
         viewModelScope.launch {
             var lastOnline: Boolean? = null
+            var offlineSince = 0L
+            var alerted = false
             while (true) {
                 val online = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { mdbController.machineOnline() } != false
                 if (online != lastOnline) Log.i(TAG, "Vending machine ${if (online) "online" else "OFFLINE"}")
                 lastOnline = online
+                // Off the bus for MACHINE_OFFLINE_ALERT_MS: a WARNING (e-mailed, 2026-12-12) -- once,
+                // and a note when it is back. Short drops (the machine's own restart) say nothing.
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (online) {
+                    if (alerted) DeviceRepository.getPersistedDeviceSn()?.let {
+                        DiagnosticManager.reportError(it, "VEND_MACHINE_BACK_ONLINE", severity = "INFO",
+                            trace = "Vending machine answering on the MDB bus again after ${(now - offlineSince) / 60_000} min")
+                    }
+                    offlineSince = 0L; alerted = false
+                } else {
+                    if (offlineSince == 0L) offlineSince = now
+                    if (!alerted && now - offlineSince >= MACHINE_OFFLINE_ALERT_MS) {
+                        alerted = true
+                        DeviceRepository.getPersistedDeviceSn()?.let {
+                            DiagnosticManager.reportError(it, "VEND_MACHINE_OFFLINE", severity = "WARNING",
+                                trace = "No vending machine on the MDB bus for ${MACHINE_OFFLINE_ALERT_MS / 60_000} min: card payment unavailable. Check the MDB cable and the machine's power / cashless setting.")
+                        }
+                    }
+                }
                 val s = _uiState.value
                 if (!online && s == VendingState.Idle) _uiState.value = VendingState.Unavailable
                 else if (online && !blocked && s == VendingState.Unavailable) _uiState.value = VendingState.Idle

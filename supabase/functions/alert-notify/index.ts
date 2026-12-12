@@ -45,6 +45,12 @@ const DESCRIPTIONS: Record<string, string> = {
   NETWORK_OFFLINE: "终端曾断网（现已恢复），断网期间不收款",
   KIOSK_COVERED_AT_BOOT: "开机后终端应用没在最前面（被别的界面挡住）",
   KIOSK_FOCUS_LOST: "终端应用被别的界面挡住超过 10 秒",
+  VEND_MACHINE_OFFLINE: "售货机 10 分钟没有在 MDB 线上应答：顾客无法刷卡（查 MDB 线、售货机电源和刷卡器设置）",
+  VEND_SLOT_FAULT: "售货机货道故障：已停卖该货道，请检查电机和掉货光幕",
+  FLEX_BOARD_OFFLINE: "货道驱动板 10 分钟没有应答：整机暂停销售",
+  GRAB_REVIEW: "开门柜有订单等待人工审核（识别不确定或没有结果）",
+  GRAB_DOOR_OPEN: "开门柜的门开着超过 3 分钟",
+  GRAB_CABINET_OFFLINE: "开门柜的识别系统 10 分钟没有应答：暂停销售",
 };
 
 const CAEL_URL = "https://cael.si-sky.com";

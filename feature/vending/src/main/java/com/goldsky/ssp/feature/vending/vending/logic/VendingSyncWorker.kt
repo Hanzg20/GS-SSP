@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.goldsky.ssp.model.forVertical
+import com.goldsky.ssp.payment.ConfigManager
 import com.goldsky.ssp.payment.DeviceRepository
 import com.goldsky.ssp.payment.ShadowManager
 import com.goldsky.ssp.payment.TransactionRecord
@@ -48,6 +50,10 @@ class VendingSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
         Log.i(TAG, "Attempting to sync ${unsynced.size} orders...")
 
         var anyFailed = false
+        // The machine only says the item number (MDB): Cael's VEND products carry the same number in
+        // attributes.slot, so a sale names its product where the store has set them up (2026-12-12).
+        val bySlot = ConfigManager.getConfig()?.products.orEmpty().forVertical("VEND")
+            .mapNotNull { p -> p.slot?.let { it.trim().uppercase() to p.id } }.toMap()
         unsynced.forEach { order ->
             val record = TransactionRecord(
                 device_sn = sn,
@@ -63,6 +69,11 @@ class VendingSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
                 card_brand = order.cardBrand,
                 card_aid = order.cardAid,
                 card_bin = order.cardBin,
+                product_id = bySlot[order.slot.trim().uppercase()],
+                // The item number as the machine sent it, for Cael (also when no product matches).
+                vend_result = order.slot.takeIf { it.isNotBlank() && !it.startsWith("DEMO ") }?.let {
+                    kotlinx.serialization.json.buildJsonObject { put("slot", kotlinx.serialization.json.JsonPrimitive(it)) }
+                },
                 // currency: the region default (CAD in Canada); this used to say USD.
             )
 
