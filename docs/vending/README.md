@@ -2,9 +2,9 @@
 
 2026-12-12 起草（店主要求"三种模式分别写详细设计"）。三种模式共用同一套后台：Cael、`devices`、`products`、交易记录、VIP、优惠券、告警邮件、远程锁定。区别只在**谁选货、谁出货、怎么知道拿走了什么**。
 
-| | 模式一：刷卡器 | 模式二：自有整机 | 模式三：AI 开门柜 |
+| | 模式一：刷卡器 | 模式二：自有整机 | 模式三：Aegis Grab（AI 开门柜） |
 |---|---|---|---|
-| 文档 | [mode1_card_reader.md](mode1_card_reader.md) | [mode2_own_machine.md](mode2_own_machine.md) | [mode3_ai_fridge.md](mode3_ai_fridge.md) |
+| 文档 | [mode1_card_reader.md](mode1_card_reader.md) | [mode2_own_machine.md](mode2_own_machine.md) | [mode3_aegis_grab.md](mode3_aegis_grab.md) |
 | 机器的大脑 | 售货机原主板（VMC） | **我们**（Aegis 终端） | 柜子厂家的识别系统 + 我们 |
 | 顾客在哪选货 | 售货机键盘 | Aegis 屏幕 | 开门后直接拿 |
 | 出货 / 取货 | 原主板转电机 | 我们发指令给货道驱动板 | 顾客自己拿 |
@@ -26,4 +26,4 @@
 - **记账在问卡之前**：先写本地 PENDING，崩溃、断电后由恢复程序退钱。
 - **Nuvei 限制**（WizarPOS / Nuvei 2026-11 的答复，见 §20）：无人值守版终端没有 Refund / Void，只有 Reversal；预授权完成（AuthCompletion）后不能撤销；Interac 借记卡部分完成时，剩余冻结 7–10 天才回到顾客账户。
 - **测试金额 $0.10**，真卡测试前先截图确认。
-- 每个行业一个独立的 Aegis 应用（品牌规矩）；新应用的名字由店主定。
+- 应用（店主 2026-12-12 定）：模式一 = Aegis Vend（已有）；模式二 = Aegis Flex（已有）里多一种"串口驱动板"控制器，先不单独成应用；模式三 = 新应用 **Aegis Grab**。

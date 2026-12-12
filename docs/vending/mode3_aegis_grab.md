@@ -1,6 +1,6 @@
-# 模式三：AI 开门柜（先预授权 → 开门拿 → 关门结算）
+# 模式三：Aegis Grab（AI 开门柜：先预授权 → 开门拿 → 关门结算）
 
-2026-12-12 起草。国内叫"AI 视觉开门柜 / 智能开门售货柜 / 重力柜"。产品名店主定；文中暂称"开门柜"，技术标识暂用 `fridge`。
+2026-12-12 起草。国内叫"AI 视觉开门柜 / 智能开门售货柜 / 重力柜"。**产品名 Aegis Grab**（店主 2026-12-12 定，Aegis 系列独立应用）：包名 `com.goldsky.ssp.aegis.grab`、模块 `app/aegis-grab`、显示名 "GoldSky Aegis Grab"，技术标识 `grab`（schema `grab`、`vertical_type = 'GRAB'`）。共用 Aegis Flex 的预授权、按量扣款和恢复代码（放共享模块，不复制）。
 
 ## 1. 定位
 
@@ -80,7 +80,7 @@
 
 ## 7. 软件设计
 
-### 7.1 终端（新应用，基于 Aegis Flex）
+### 7.1 终端（新应用 Aegis Grab，基于 Aegis Flex 的代码）
 
 Flex 已有：预授权 → 控制器 → 按"实际拿走的数量"完成（v1.1 `taken_quantity` / `chargeCents`）、恢复、上云、VIP、广告。新增：
 
@@ -89,17 +89,17 @@ Flex 已有：预授权 → 控制器 → 按"实际拿走的数量"完成（v1.
 - 小票：屏幕列明细；二维码 → 电子小票网页（`web/ourea-scan` 加一个 `?r=<token>` 页）。
 - 屏幕空闲时：柜内商品和价格、"刷卡开门"动画、广告。
 
-### 7.2 数据（新 schema `fridge`，读写只走 `fridge_*` RPC）
+### 7.2 数据（新 schema `grab`，读写只走 `grab_*` RPC）
 
 | 表 | 内容 |
 |---|---|
-| `fridge.sessions` | session_id、device_sn、开 / 关门时间、预授权额 H、ecr_ref_num、状态（OPEN / RECOGNIZING / REVIEW / SETTLED / RELEASED）、扣款金额、付款方式、优惠券 / VIP |
-| `fridge.session_items` | session_id、product_id、数量、单价、来源（AI / REVIEW） |
-| `fridge.session_media` | 录像 / 照片地址、保留到期日 |
-| `fridge.reviews` | 谁审的、改了什么、原因 |
-| `fridge.stock` | 柜 × 商品的库存（识别系统报的 + 补货录入），差异告警 |
+| `grab.sessions` | session_id、device_sn、开 / 关门时间、预授权额 H、ecr_ref_num、状态（OPEN / RECOGNIZING / REVIEW / SETTLED / RELEASED）、扣款金额、付款方式、优惠券 / VIP |
+| `grab.session_items` | session_id、product_id、数量、单价、来源（AI / REVIEW） |
+| `grab.session_media` | 录像 / 照片地址、保留到期日 |
+| `grab.reviews` | 谁审的、改了什么、原因 |
+| `grab.stock` | 柜 × 商品的库存（识别系统报的 + 补货录入），差异告警 |
 
-交易按"每个行业自己的交易表"规矩放 `fridge`，Cael 的总报表 / 日结汇总时读它（同 `retail_day_close` 的做法）。
+交易按"每个行业自己的交易表"规矩放 `grab`，Cael 的总报表 / 日结汇总时读它（同 `retail_day_close` 的做法）。
 
 ### 7.3 Cael
 
@@ -134,7 +134,7 @@ Flex 已有：预授权 → 控制器 → 按"实际拿走的数量"完成（v1.
 | 0 | 模式一测试时一起确认：Nuvei 预授权 / 完成 / 释放，**Interac 预授权** |
 | 1 | 问 3 家厂家（§9），选一家买重力柜（或重力 + 视觉）样机 |
 | 2 | 终端：开门会话 + 结算 + 恢复（基于 Flex），接样机接口；`$0.10` 商品实测 |
-| 3 | `fridge` schema + Cael 审核队列 + 售后 |
+| 3 | `grab` schema + Cael 审核队列 + 售后 |
 | 4 | 库存、补货、损耗报表、电子小票 |
 | 5 | 公司或友好点位试运营 1 个月：看识别差错率、少收率、争议数 |
 | 6 | 视觉柜、多柜一屏、VIP 会员价 |

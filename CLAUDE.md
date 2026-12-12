@@ -156,6 +156,10 @@ Aegis QR (2026-12-07, owner named it; DESIGN ONLY, no code yet) -- the phone-pay
                   packages; `2026-12-07_aegis_qr_machines.sql`). EdgeNexus firmware Aegis QR mode written 2026-12-07 (gs-EdgeNexus 5e36325, v1.1.0,
                   `firmware/components/qrbox`, set up over the serial console) -- builds, not yet run on a board. Nuvei's DMN never arrived in the
                   sandbox: the sweep asks Nuvei about payments left OPEN 6 min. Not the Aegis terminals' own phone-QR pay (`qr_payment_live`, still off).
+Vending, three modes (2026-12-12, owner; DESIGN ONLY beyond Aegis Vend, `docs/vending/`): (1) card reader on someone's machine = Aegis Vend;
+                  (2) our own machine (Aegis as the brain + slot driver board over serial) = a controller type INSIDE Aegis Flex, not its own app;
+                  (3) AI open-door fridge (pre-auth -> door opens -> take -> settle on close) = new app **Aegis Grab** (`app/aegis-grab`,
+                  `com.goldsky.ssp.aegis.grab`, schema `grab`, `vertical_type = 'GRAB'`), reusing Flex's pre-auth / pay-by-quantity code from a shared module.
 Vendor SDK stub types not backed by any real AAR (`com.pax.dal.*`, `com.pax.neptunelite.api.*` -- the NeptuneLite DAL API,
 distinct from the POSLink AAR in libs/pax) live in `core/hardware/src/main/java/com/pax/**`, shared by every app shell.
 
