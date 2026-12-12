@@ -56,6 +56,8 @@ class FlexViewModel(application: Application) : AndroidViewModel(application) {
         val number: String, val name: String, val cents: Int,
         val imageUrl: String? = null, val productId: String? = null, val quantity: Int = 1, val art: String? = null,
         val unit: String? = null, val unitFr: String? = null,
+        /** Other slots holding the same product (attributes.slots), for our own machine's driver board. */
+        val altSlots: List<String> = emptyList(),
     )
 
     sealed class State {
@@ -169,6 +171,31 @@ class FlexViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { checkController() }
     }
 
+    /**
+     * Technician slot test on our own machine's driver board: one unit from [slot], no payment (the
+     * panel is PIN-locked). Null when the controller isn't a driver board. Only while nothing is sold.
+     */
+    suspend fun testSlot(slot: String): String? {
+        val board = controller as? com.goldsky.ssp.flex.logic.SlotBoardController ?: return null
+        if (!idle) return "正在售卖，稍后再试"
+        Log.i(TAG, "Technician slot test: $slot")
+        return when (val v = board.vendOnce(slot)) {
+            is com.goldsky.ssp.flex.logic.SlotBoardController.Vend.Dropped -> "货道 $slot：出货成功（掉落 ${v.drops} 件）"
+            is com.goldsky.ssp.flex.logic.SlotBoardController.Vend.SlotFailed -> "货道 $slot：失败 · ${com.goldsky.ssp.flex.logic.SlotBoardController.resultName(v.code)}"
+            is com.goldsky.ssp.flex.logic.SlotBoardController.Vend.Refused -> "货道 $slot：驱动板拒绝（代码 ${v.code}：1 忙 / 3 门开）"
+            com.goldsky.ssp.flex.logic.SlotBoardController.Vend.Unknown -> "货道 $slot：驱动板没有给出结果"
+        }
+    }
+
+    /** Slots stopped after a jam / no drop, back on sale (technician, after fixing them). */
+    fun clearSlotFaults() {
+        com.goldsky.ssp.flex.logic.SlotFaults.Prefs(getApplication()).clear()
+        Log.i(TAG, "Slot faults cleared")
+        viewModelScope.launch { checkController() }
+    }
+
+    val isSlotBoard: Boolean get() = controller is com.goldsky.ssp.flex.logic.SlotBoardController
+
     /** SALE or PREAUTH (see FlexController.preauth); the next sale goes the new way. */
     fun setPreauth(on: Boolean) {
         FlexController.savePreauth(getApplication(), on)
@@ -228,7 +255,10 @@ class FlexViewModel(application: Application) : AndroidViewModel(application) {
                 val qty = p.attributes?.get("quantity")?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: 1
                 val art = p.attributes?.get("art")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 fun text(key: String) = p.attributes?.get(key)?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-                Item(p.slot ?: number(i), p.name, p.price_cents, p.image_url, p.id, qty, art, text("unit"), text("unit_fr"))
+                val slot = p.slot ?: number(i)
+                val alt = (p.attributes?.get("slots") as? kotlinx.serialization.json.JsonArray).orEmpty()
+                    .mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() && s != slot } }
+                Item(slot, p.name, p.price_cents, p.image_url, p.id, qty, art, text("unit"), text("unit_fr"), alt)
             }
         if (_selected.value !in _items.value) _selected.value = null
         applyAvailability()
@@ -487,6 +517,7 @@ class FlexViewModel(application: Application) : AndroidViewModel(application) {
             deadline_ms = now + FlexController.START_WINDOW_MS,
             charge_by_quantity = (0..item.quantity).associate { it.toString() to chargeFor(item, it) },
             complete_by_ms = now + FlexController.COMPLETE_WINDOW_MS,
+            alt_slots = item.altSlots,
         )
         // v1.1 stages: the screen follows them while this sale is still being handed over.
         val onProgress: (FlexController.Progress) -> Unit = { p ->

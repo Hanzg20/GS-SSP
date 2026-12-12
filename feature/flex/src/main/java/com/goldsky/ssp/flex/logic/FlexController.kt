@@ -41,6 +41,8 @@ interface FlexController {
         /** v1.1: the final state must be readable by then; later = given back. */
         val complete_by_ms: Long = deadline_ms,
         val api_version: String = API_VERSION,
+        /** The product's other slots (attributes.slots), tried in turn when [slot] fails (own machine, 2026-12-12). */
+        val alt_slots: List<String> = emptyList(),
     )
 
     /** v1.1 progress of a hand-over, for the screen and the voice. */
@@ -297,7 +299,34 @@ interface FlexController {
         fun load(context: Context): FlexController {
             val url = prefs(context).getString("url", null)?.takeIf { it.isNotBlank() } ?: return NotConnected
             if (url == CAEL_SIM) return CaelSim
+            slotBoard(context, url)?.let { return it }
             return Http(url, prefs(context).getString("token", null))
+        }
+
+        /**
+         * Our own machine's slot driver board (docs/vending/mode2): "serial:<baud>" = the terminal's
+         * serial port, "board://host:port" = over TCP (a serial server, or tools/slot-board-sim).
+         */
+        const val BOARD_SERIAL = "serial:9600"
+
+        private fun slotBoard(context: Context, url: String): FlexController? {
+            val link: SlotBoardLink = when {
+                url.startsWith("serial:") -> {
+                    val baud = url.removePrefix("serial:").toIntOrNull() ?: 9600
+                    val provider = runCatching {
+                        com.goldsky.ssp.payment.hardware.HardwareFactory.getSerialProvider(context, "WIZARPOS")
+                    }.getOrNull() ?: return NotConnected
+                    SlotBoardLink.Serial(context, provider, baud)
+                }
+                url.startsWith("board://") -> {
+                    val hp = url.removePrefix("board://").trimEnd('/')
+                    val host = hp.substringBeforeLast(':')
+                    val port = hp.substringAfterLast(':', "").toIntOrNull() ?: 9100
+                    SlotBoardLink.Tcp(host, port)
+                }
+                else -> return null
+            }
+            return SlotBoardController(context, link)
         }
 
         fun url(context: Context): String = prefs(context).getString("url", null).orEmpty()
@@ -314,7 +343,7 @@ interface FlexController {
 
         /** Blank [url] = none (back to [NotConnected]). "192.168.1.50:8080" gets http:// in front. */
         fun save(context: Context, url: String, token: String) {
-            val u = url.trim().let { if (it.isBlank() || it == CAEL_SIM || it.contains("://")) it else "http://$it" }
+            val u = url.trim().let { if (it.isBlank() || it == CAEL_SIM || it.contains("://") || it.startsWith("serial:")) it else "http://$it" }
             prefs(context).edit().putString("url", u).putString("token", token.trim()).apply()
         }
     }

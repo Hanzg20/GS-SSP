@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.goldsky.ssp.flex.ui.theme.*
 
 /**
@@ -37,11 +38,18 @@ fun FlexTechScreen(
     preauth: Boolean,
     onPreauth: (Boolean) -> Unit,
     products: Int,
+    /** Our own machine's slot driver board (docs/vending/mode2). */
+    slotBoard: Boolean = false,
+    onTestSlot: suspend (String) -> String? = { null },
+    onClearSlotFaults: () -> Unit = {},
     onSystemCheck: () -> Unit,
     onPaymentTests: () -> Unit,
     onExit: () -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var slotResult by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize().background(KioskBg).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -59,7 +67,13 @@ fun FlexTechScreen(
         TechButton("设置控制器地址", { editing = true })
         // The shared simulator on Cael: tests anywhere, a person answers on the page.
         TechButton("使用 Cael 测试模拟器", { onSetController(com.goldsky.ssp.flex.logic.FlexController.CAEL_SIM, "") })
+        TechButton("使用货道驱动板（本机串口）", { onSetController(com.goldsky.ssp.flex.logic.FlexController.BOARD_SERIAL, "") })
         if (controllerReady != null) TechButton("测试连接", onTestController)
+        if (slotBoard) {
+            TechButton("货道测试（出一件，不收款）", { testing = true })
+            TechButton("清除故障货道（恢复售卖）", onClearSlotFaults)
+            slotResult?.let { Text(it, color = TextPrimary, fontSize = 13.sp) }
+        }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(KioskCard).padding(10.dp)) {
             Text("收款方式", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text(
@@ -79,6 +93,13 @@ fun FlexTechScreen(
         TechButton("系统检查", onSystemCheck)
         TechButton("支付测试（真实交易）", onPaymentTests)
         TechButton("返回售卖界面", onExit, primary = true)
+    }
+    if (testing) {
+        SlotDialog(onDismiss = { testing = false }) { slot ->
+            testing = false
+            slotResult = "货道 $slot：出货中…"
+            scope.launch { slotResult = onTestSlot(slot) ?: "当前控制器不是货道驱动板" }
+        }
     }
     if (editing) {
         ControllerDialog(controllerUrl, controllerToken, onDismiss = { editing = false }) { url, token ->
@@ -177,6 +198,26 @@ fun FlexPinDialog(onDismiss: () -> Unit, onSubmit: (String) -> Boolean) {
                     "OK" -> if (!onSubmit(pin)) { wrong = true; pin = "" }
                     else -> if (pin.length < 8) pin += k
                 }
+            }
+        }
+    }
+}
+
+
+/** A slot to test, e.g. 12 or A3 (row letter + column). */
+@Composable
+private fun SlotDialog(onDismiss: () -> Unit, onTest: (String) -> Unit) {
+    var slot by remember { mutableStateOf("") }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(KioskCard).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("货道号（如 12 或 A3）", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Field(slot, "货道号") { slot = it.uppercase().take(4) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { TechButton("取消", onDismiss) }
+                Box(Modifier.weight(1f)) { TechButton("出货", { if (slot.isNotBlank()) onTest(slot.trim()) }, primary = true) }
             }
         }
     }
