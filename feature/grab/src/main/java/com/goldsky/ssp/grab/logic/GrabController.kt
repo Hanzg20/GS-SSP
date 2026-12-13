@@ -43,7 +43,7 @@ interface GrabController {
         val sku: String? = null,
         val product_id: String? = null,
         val name: String? = null,
-        val quantity: Int = 0,
+        val quantity: Int = 0,  // a count: 2.0 is still refused, so a cabinet can't charge half an item
         /** False = the recognition isn't sure of this line (charged only if sure: owner 2026-12-12). */
         val sure: Boolean = true,
     )
@@ -56,12 +56,14 @@ interface GrabController {
         val session_id: String = "",
         /** OPENING, OPEN, CLOSED, RECOGNIZING, DONE, NOT_OPENED, FAILED. */
         val state: String = "",
-        val door_open_ms: Long? = null,
+        // Informational numbers as Double: a cabinet that writes 5000.0 must not lose its whole
+        // answer over them (grab-sim did, 2026-12-12).
+        val door_open_ms: Double? = null,
         val items: List<Item> = emptyList(),
         val needs_review: Boolean = false,
         val media: List<Media> = emptyList(),
-        val weight_before_g: Int? = null,
-        val weight_after_g: Int? = null,
+        val weight_before_g: Double? = null,
+        val weight_after_g: Double? = null,
         val message: String? = null,
     ) {
         val done get() = state == "DONE"

@@ -102,8 +102,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(409, {"session_id": sid, "state": "FAILED", "message": "not ready"})
             t = now_ms()
             sessions[sid] = {"id": sid, "open_by_ms": req.get("open_by_ms", t + 30000),
-                             "opened_at": t + cfg["open_after_s"] * 1000,
-                             "closed_at": t + (cfg["open_after_s"] + cfg["open_for_s"]) * 1000,
+                             "opened_at": t + int(cfg["open_after_s"] * 1000),
+                             "closed_at": t + int((cfg["open_after_s"] + cfg["open_for_s"]) * 1000),
                              "take": dict(cfg["take"])}
             print(f"  {sid}: unlocked (max {req.get('max_cents')} cents), will take {cfg['take']}")
             return self._send(200, view(sessions[sid]))
