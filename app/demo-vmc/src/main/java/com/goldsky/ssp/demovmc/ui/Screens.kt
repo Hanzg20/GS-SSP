@@ -165,10 +165,7 @@ private fun TopBar(vm: VendMachine, s: S, openStaff: () -> Unit) {
     var firstTap by remember { mutableLongStateOf(0L) }
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val logo: @Composable () -> Unit = {
         // Five quick taps on the logo open the staff panel.
         Row(
             Modifier.clickable(remember { MutableInteractionSource() }, null) {
@@ -179,31 +176,52 @@ private fun TopBar(vm: VendMachine, s: S, openStaff: () -> Unit) {
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(Gold, GoldDeep))),
-                contentAlignment = Alignment.Center,
-            ) { Text("G", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Black) }
+            // Drawn, not a letter: tablets with a large / custom system font broke the glyph.
+            Canvas(Modifier.size(46.dp)) {
+                drawRoundRect(Brush.linearGradient(listOf(Gold, GoldDeep)), cornerRadius = CornerRadius(14.dp.toPx()))
+                val w = size.width
+                val sw = w * 0.13f
+                drawArc(Ink, 40f, 280f, false, Offset(w * 0.24f, w * 0.24f), Size(w * 0.52f, w * 0.52f), style = Stroke(sw, cap = StrokeCap.Round))
+                drawLine(Ink, Offset(w * 0.52f, w * 0.52f), Offset(w * 0.74f, w * 0.52f), sw, cap = StrokeCap.Round)
+            }
             Spacer(Modifier.width(14.dp))
             Column {
-                Text(vm.settings.machineName, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                Text(SimpleDateFormat(if (vm.settings.lang == Lang.ZH) "M月d日 EEE · HH:mm" else "EEE d MMM · HH:mm", when (vm.settings.lang) { Lang.EN -> Locale.CANADA; Lang.FR -> Locale.CANADA_FRENCH; Lang.ZH -> Locale.CHINA }).format(now), color = Muted, fontSize = 14.sp)
+                Text(vm.settings.machineName, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                Text(SimpleDateFormat(if (vm.settings.lang == Lang.ZH) "M月d日 EEE · HH:mm" else "EEE d MMM · HH:mm", when (vm.settings.lang) { Lang.EN -> Locale.CANADA; Lang.FR -> Locale.CANADA_FRENCH; Lang.ZH -> Locale.CHINA }).format(now), color = Muted, fontSize = 14.sp, maxLines = 1)
             }
         }
-        Spacer(Modifier.weight(1f))
-        if (vm.settings.testPrice) {
-            Pill(s.testPrice, Gold.copy(alpha = 0.16f), Gold)
-            Spacer(Modifier.width(12.dp))
-        }
-        ReaderChip(vm, s)
-        Spacer(Modifier.width(14.dp))
+    }
+    val langs: @Composable () -> Unit = {
         Row(Modifier.clip(RoundedCornerShape(50)).background(Glass).border(1.dp, Line, RoundedCornerShape(50)).padding(4.dp)) {
             listOf(Lang.EN to "EN", Lang.FR to "FR", Lang.ZH to "中文").forEach { (l, txt) ->
                 val on = vm.settings.lang == l
                 Box(
                     Modifier.clip(RoundedCornerShape(50)).background(if (on) Gold else Color.Transparent)
                         .clickable { vm.setLang(l) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                ) { Text(txt, color = if (on) Ink else Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                ) { Text(txt, color = if (on) Ink else Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1) }
+            }
+        }
+    }
+    val status: @Composable () -> Unit = {
+        if (vm.settings.testPrice) {
+            Pill(s.testPrice, Gold.copy(alpha = 0.16f), Gold)
+            Spacer(Modifier.width(12.dp))
+        }
+        ReaderChip(vm, s)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp)) {
+        if (maxWidth >= 1100.dp) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                logo(); Spacer(Modifier.weight(1f)); status(); Spacer(Modifier.width(14.dp)); langs()
+            }
+        } else {
+            // Portrait / narrow screens: name + languages, then the status pills.
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    logo(); Spacer(Modifier.weight(1f)); langs()
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) { status() }
             }
         }
     }
@@ -264,7 +282,7 @@ private fun Shop(vm: VendMachine, s: S) {
         val cols = ((maxWidth - 48.dp + 16.dp) / (190.dp + 16.dp)).toInt().coerceAtLeast(1)
         val rows = (list.size + cols - 1) / cols
         val perRow = (maxHeight - 44.dp - 16.dp * (rows - 1)) / rows.coerceAtLeast(1)
-        val artH = (perRow - 128.dp).coerceIn(96.dp, 190.dp)
+        val artH = (perRow - 128.dp).coerceIn(96.dp, 260.dp)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(190.dp),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 28.dp),
