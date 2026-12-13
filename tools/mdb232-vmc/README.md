@@ -11,6 +11,7 @@ Box line: Modbus RTU, 9600 8N1, slave 1. It answers only when asked and turns th
 |---|---|
 | `mdb232_vmc.py` | PC command line: `status` / `info` / `watch` (read only), `reset`, `vend --slot 11 --cents 10`; `selftest` checks frames against the manual |
 | `mdb232_box_sim.py` | stands in for the box + reader over TCP 9200 (no money): `--decline`, `--approve-after`, `--level`, `--reader-fault` |
+| `serial_tcp_bridge.py` | adapter stays on the PC, the tablet reaches the box over Wi-Fi: `python serial_tcp_bridge.py COM3`, tablet box address = `<PC IP>:9200` (same as a serial-to-Wi-Fi module in transparent TCP-server mode) |
 | `app/demo-vmc` | the same VMC as a full vending-machine screen on an Android tablet (GoldSky Demo Vending) |
 
 Live tests: every card sale is $0.10 (the app's "test price" switch, on by default). Never 253/254.
