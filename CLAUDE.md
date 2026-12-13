@@ -160,6 +160,13 @@ Vending, three modes (2026-12-12, owner; DESIGN ONLY beyond Aegis Vend, `docs/ve
                   (2) our own machine (Aegis as the brain + slot driver board over serial) = a controller type INSIDE Aegis Flex, not its own app;
                   (3) AI open-door fridge (pre-auth -> door opens -> take -> settle on close) = new app **Aegis Grab** (`app/aegis-grab`,
                   `com.goldsky.ssp.aegis.grab`, schema `grab`, `vertical_type = 'GRAB'`), reusing Flex's pre-auth / pay-by-quantity code from a shared module.
+                  Built 2026-12-12 (owner: "build what can be built"): mode 1 -- Vend sales carry product_id by slot + VEND_MACHINE_OFFLINE;
+                  mode 2 -- `SlotBoardController` in feature/flex (our GS-SLOT v1 protocol, `docs/partner/gs_slot_board_protocol.md`,
+                  serial `serial:9600` or TCP `board://`, alt slots `attributes.slots`, slot faults, tech-panel slot test, `tools/slot-board-sim`);
+                  mode 3 -- `app/aegis-grab` + `feature/grab` (depends on feature:flex for FlexPayment / theme / PIN): fixed $15 hold, cabinet API
+                  `docs/partner/grab_controller_api.md`, sure lines only, session journal + recovery by id, schema `grab`
+                  (`docs/migrations/2026-12-12_aegis_grab.sql`, applied), Cael IoT > Aegis Grab review page + GRAB products (`attributes.sku`),
+                  `tools/grab-sim`. Not on real hardware yet; Grab is card only (VIP later).
 Vendor SDK stub types not backed by any real AAR (`com.pax.dal.*`, `com.pax.neptunelite.api.*` -- the NeptuneLite DAL API,
 distinct from the POSLink AAR in libs/pax) live in `core/hardware/src/main/java/com/pax/**`, shared by every app shell.
 
