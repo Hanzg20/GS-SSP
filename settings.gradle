@@ -13,6 +13,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // usb-serial-for-android (CH340 / FTDI / CP210x / PL2303 drivers) for app/demo-vmc only.
+        maven {
+            url 'https://jitpack.io'
+            content { includeGroup 'com.github.mik3y' }
+        }
     }
 }
 rootProject.name = "SSP"
@@ -48,3 +53,4 @@ include ':app:aegis-grab'
 include ':app:aegis-ev'
 include ':app:aegis-timer'
 include ':app:aegis-laundry'
+include ':app:demo-vmc'

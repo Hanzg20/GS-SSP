@@ -167,6 +167,12 @@ Vending, three modes (2026-12-12, owner; DESIGN ONLY beyond Aegis Vend, `docs/ve
                   `docs/partner/grab_controller_api.md`, sure lines only, session journal + recovery by id, schema `grab`
                   (`docs/migrations/2026-12-12_aegis_grab.sql`, applied), Cael IoT > Aegis Grab review page + GRAB products (`attributes.sku`),
                   `tools/grab-sim`. Not on real hardware yet; Grab is card only (VIP later).
+app/demo-vmc -- GoldSky Demo Vending (`com.goldsky.ssp.demovmc`, 2026-12-12, owner: a lifelike modern vending machine on an Android
+                  tablet, for demos and for testing mode 1): the tablet IS the machine's controller (VMC) -- shelves of drawn products
+                  (fictional brands), pay -> VEND REQUEST to a YL-MDB232 box (USB-RS232, usb-serial-for-android via jitpack) -> the Aegis
+                  Vend terminal on the box's MDB port takes the card -> drop animation -> VEND SUCCESS. Standalone: no Supabase, no Aegis
+                  code, no payment code, nothing approves a sale but the reader. "Test price" ($0.10 per sale, shown on screen) on by
+                  default; staff panel = 5 taps on the logo (Chinese). Box over TCP for an emulator: `tools/mdb232-vmc/mdb232_box_sim.py`.
 Vendor SDK stub types not backed by any real AAR (`com.pax.dal.*`, `com.pax.neptunelite.api.*` -- the NeptuneLite DAL API,
 distinct from the POSLink AAR in libs/pax) live in `core/hardware/src/main/java/com/pax/**`, shared by every app shell.
 
