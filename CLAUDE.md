@@ -122,6 +122,8 @@ app/aegis-vend-screen -- Aegis Vend Screen (`com.goldsky.ssp.aegis.vend.screen`)
                   Aegis Vend showcase sale mode (technician panel, 2026-11-03, for showing prospects): a 6-item grid on the
                   terminal (`ShowcaseViewModel` / `ShowcaseScreen`, store's VEND products by `attributes.slot` else samples), PAY, real card
                   sale voided at once -- never a fake approval; MDB sales refused meanwhile. Real sites stay on MDB.
+                  Coffee machines (2026-12-14, owner): technician panel > Machine type = coffee gives `CoffeeScreens.kt` (espresso look,
+                  steaming / brewing / latte-heart cup, gold member card) and waits 3 min for VEND SUCCESS (a cup is brewed first), not 30 s.
 app/aegis-flex -- Aegis Flex (`com.goldsky.ssp.aegis.flex`, feature:flex), added 2026-11-05: the card terminal in front of a
                   PARTNER's own machine -- the customer picks and pays on the terminal, the partner's controller hands the
                   product over (first lead: Outdoor Vend's firewood kiosk on an InHand EC3320). Copied from Aegis Vend without

@@ -38,6 +38,8 @@ fun VendTechScreen(
     onPurchaseFlow: (com.goldsky.ssp.vending.logic.PurchaseFlow) -> Unit,
     saleMode: com.goldsky.ssp.vending.SaleMode.Mode,
     onSaleMode: (com.goldsky.ssp.vending.SaleMode.Mode) -> Unit,
+    machine: com.goldsky.ssp.vending.SaleMode.Machine = com.goldsky.ssp.vending.SaleMode.Machine.SNACK,
+    onMachine: (com.goldsky.ssp.vending.SaleMode.Machine) -> Unit = {},
     onExit: () -> Unit,
 ) {
     val showcase = saleMode == com.goldsky.ssp.vending.SaleMode.Mode.SHOWCASE
@@ -65,6 +67,29 @@ fun VendTechScreen(
         }
         TechButton("刷新售货机状态", { refresh++ })
         if (!showcase) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(KioskCard).padding(10.dp)) {
+                Text("机器类型", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (machine == com.goldsky.ssp.vending.SaleMode.Machine.COFFEE)
+                        "咖啡机：咖啡界面；出货等 3 分钟（现做咖啡做完才报成功），超时才退款"
+                    else "普通售货机：出货等 30 秒，超时退款",
+                    color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        com.goldsky.ssp.vending.SaleMode.Machine.SNACK to "普通售货机",
+                        com.goldsky.ssp.vending.SaleMode.Machine.COFFEE to "咖啡机",
+                    ).forEach { (m, label) ->
+                        val on = m == machine
+                        Box(
+                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(8.dp))
+                                .background(if (on) KioskAmber else KioskBg).clickable { onMachine(m) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(label, color = if (on) KioskBg else TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(KioskCard).padding(10.dp)) {
                 Text("购买方式", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(

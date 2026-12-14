@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
                         com.goldsky.ssp.vending.SaleMode.set(this, mode)
                         setShowcase(mode == com.goldsky.ssp.vending.SaleMode.Mode.SHOWCASE)
                     },
+                    machine = vendingViewModel.machine.collectAsState().value,
+                    onMachine = vendingViewModel::setMachine,
                     onExit = { tech = false },
                 )
             } else if (showcase && !locked) {
@@ -181,10 +183,11 @@ class MainActivity : ComponentActivity() {
                     vip = payMode != com.goldsky.ssp.model.PaymentMethodMode.CARD_ONLY,
                 )
             } else {
-                VendingMainContainer(vendingViewModel, version, onVip = {
-                    // Wash's VIP page: buy / top up a VIP card with a bank card.
-                    if (idle) openAway(com.goldsky.ssp.ui.VipActivity::class.java)
-                })
+                // Wash's VIP page: buy / top up a VIP card with a bank card.
+                val onVip = { if (idle) openAway(com.goldsky.ssp.ui.VipActivity::class.java) }
+                if (vendingViewModel.machine.collectAsState().value == com.goldsky.ssp.vending.SaleMode.Machine.COFFEE)
+                    com.goldsky.ssp.vending.ui.CoffeeMainContainer(vendingViewModel, version, onVip = onVip)
+                else VendingMainContainer(vendingViewModel, version, onVip = onVip)
             }
             if (showPin) {
                 VendPinDialog(onDismiss = { showPin = false }) { pin ->
@@ -299,6 +302,9 @@ class MainActivity : ComponentActivity() {
             ) { st, fr, flow, (showcase, tech), sc -> Voice(st, fr, flow, showcase, tech, sc) }.collect { v ->
                 val s = if (v.french) com.goldsky.ssp.vending.ui.VendStrings.FR else com.goldsky.ssp.vending.ui.VendStrings.EN
                 val money = { cents: Int -> com.goldsky.ssp.vending.ui.VendStrings.money(cents, v.french) }
+                // On a coffee machine: "your drink", "brewing", "enjoy".
+                val coffee = if (vendingViewModel.machine.value != com.goldsky.ssp.vending.SaleMode.Machine.COFFEE) null
+                    else if (v.french) com.goldsky.ssp.vending.ui.CoffeeStrings.FR else com.goldsky.ssp.vending.ui.CoffeeStrings.EN
                 val wasResult = afterResult
                 val line: String? = when {
                     v.tech -> null
@@ -314,13 +320,13 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> when (val st = v.state) {
                         VendingState.Idle -> if (wasResult) KEEP
-                            else if (v.flow == PurchaseFlow.ITEM_FIRST) s.sayChooseOnMachine else s.sayStart
+                            else if (v.flow == PurchaseFlow.ITEM_FIRST) coffee?.sayChooseDrink ?: s.sayChooseOnMachine else s.sayStart
                         is VendingState.Authorizing -> s.sayTapCard
                         is VendingState.Scanning -> s.sayScan
-                        is VendingState.SessionOpen -> s.sayChooseItem
+                        is VendingState.SessionOpen -> coffee?.sayChoose ?: s.sayChooseItem
                         is VendingState.VendRequestReceived -> s.sayPrice(st.itemSlot, money(st.amountCents))
-                        is VendingState.Dispensing -> s.sayDispensing
-                        is VendingState.Success -> s.sayTakeItem
+                        is VendingState.Dispensing -> coffee?.sayBrewing ?: s.sayDispensing
+                        is VendingState.Success -> coffee?.sayEnjoy ?: s.sayTakeItem
                         is VendingState.NotCharged -> sentence(s.reason(st.reason, money(VendingViewModel.SESSION_LIMIT_CENTS))) +
                             " " + s.sayNotCharged
                         VendingState.Unavailable, VendingState.Booting -> null

@@ -42,6 +42,17 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
     private val _purchaseFlow = MutableStateFlow(SaleMode.flow(application))
     val purchaseFlow: StateFlow<PurchaseFlow> = _purchaseFlow.asStateFlow()
 
+    private val _machine = MutableStateFlow(SaleMode.machine(application))
+    val machine: StateFlow<SaleMode.Machine> = _machine.asStateFlow()
+
+    fun setMachine(m: SaleMode.Machine) {
+        SaleMode.setMachine(getApplication(), m)
+        _machine.value = m
+    }
+
+    /** A coffee is brewed before the machine says VEND SUCCESS: giving the money back after 30 s would give the coffee away. */
+    private val dispenseTimeoutMs get() = if (_machine.value == SaleMode.Machine.COFFEE) COFFEE_DISPENSE_TIMEOUT_MS else DISPENSE_TIMEOUT_MS
+
     fun setPurchaseFlow(flow: PurchaseFlow) {
         SaleMode.setFlow(getApplication(), flow)
         _purchaseFlow.value = flow
@@ -125,6 +136,7 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         private const val TAG = "VendingVM"
         private const val DISPENSE_TIMEOUT_MS = 30_000L
+        private const val COFFEE_DISPENSE_TIMEOUT_MS = 180_000L
         /** The machine off the MDB bus this long = WARNING alert (mailed). */
         private const val MACHINE_OFFLINE_ALERT_MS = 10 * 60_000L
         /** How long a card-first customer has to choose on the machine (owner, 2026-11-02). */
@@ -594,11 +606,12 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
             transactionId = txnId,
             amountCents = amount,
             itemSlot = slot,
-            deadline = System.currentTimeMillis() + DISPENSE_TIMEOUT_MS
+            deadline = System.currentTimeMillis() + dispenseTimeoutMs
         )
         timerJob?.cancel()
+        val timeout = dispenseTimeoutMs
         timerJob = viewModelScope.launch {
-            delay(DISPENSE_TIMEOUT_MS)
+            delay(timeout)
             val s = _uiState.value
             if (s is VendingState.Dispensing && s.transactionId == txnId) giveBack(txnId, amount, "TIMEOUT")
         }
@@ -654,7 +667,8 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
      * "select:<cents>:<item>" = the machine asks for a price, "fail" = the next vend jams,
      * "silent" = the machine never answers the next vend, "mcancel" = cancel pressed on the
      * machine, "decline" = the next card is
-     * declined (emulator only: a real card answers for itself), "start" / "pay" = the buttons.
+     * declined (emulator only: a real card answers for itself), "start" / "pay" = the buttons;
+     * emulator only: "paymode:<0|1|2>" / "vipbonus:<%>" stand in for Cael's settings, to see those screens.
      */
     fun simulate(command: String) {
         if (!simulated && !vmcSimulator) return
@@ -670,6 +684,9 @@ class VendingViewModel(application: Application) : AndroidViewModel(application)
             "start" -> startSession()
             "pay" -> startPayment()
             "vip" -> startVipScan()
+            // Screen checks without Cael: "paymode:0" card + member code (1 card, 2 member only), "vipbonus:15" the top-up banner.
+            "paymode" -> if (simulated) parts.getOrNull(1)?.toIntOrNull()?.let { _payMode.value = it }
+            "vipbonus" -> if (simulated) _vipBonus.value = parts.getOrNull(1)?.toIntOrNull()
         }
     }
 }

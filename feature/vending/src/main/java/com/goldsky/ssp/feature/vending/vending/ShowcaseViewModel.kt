@@ -297,4 +297,15 @@ object SaleMode {
 
     fun setFlow(context: Context, flow: com.goldsky.ssp.vending.logic.PurchaseFlow) =
         prefs(context).edit().putString("flow", flow.name).apply()
+
+    /**
+     * What kind of machine this terminal sits on (technician panel, owner 2026-12-14): its look,
+     * and how long a vend may take -- a coffee machine reports VEND SUCCESS only once the cup is made.
+     */
+    enum class Machine { SNACK, COFFEE }
+
+    fun machine(context: Context): Machine =
+        runCatching { Machine.valueOf(prefs(context).getString("machine", null) ?: "") }.getOrDefault(Machine.SNACK)
+
+    fun setMachine(context: Context, machine: Machine) = prefs(context).edit().putString("machine", machine.name).apply()
 }
