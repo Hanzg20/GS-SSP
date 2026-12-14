@@ -7,10 +7,14 @@ No money anywhere: the "approval" here is this script's, not a bank's.
   python mdb232_box_sim.py                 # listen on 9200; a vend request is approved after 3 s
   python mdb232_box_sim.py --decline       # never approve (customer walks away -> app times out)
   python mdb232_box_sim.py --approve-after 6 --level 2 --reader-fault
+  python mdb232_box_sim.py --level 1       # L1/L2 reader: the customer taps BEFORE the price is sent --
+                                           # create a file named "tap" next to this script to tap a card
+  python mdb232_box_sim.py --late-approve  # a cancelled sale is still approved 1 s later (the app must refuse it again)
 
 In the app: staff panel (5 taps on the logo) -> box address 10.0.2.2:9200 (emulator) -> Apply.
 """
 import argparse
+import os
 import socket
 import threading
 import time
@@ -25,19 +29,31 @@ def crc16(data: bytes) -> bytes:
     return bytes([c & 0xFF, c >> 8])
 
 
+TAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tap")
+
+
 class BoxState:
     def __init__(self, a):
         self.a = a
         self.card = 0
         self.vend_at = None
+        self.late_at = None
         self.lock = threading.Lock()
 
     def tick(self):
+        if os.path.exists(TAP_FILE):
+            os.remove(TAP_FILE)
+            if self.card == 0:
+                print("  card tapped (card presented)")
+                self.card = 1
+        if self.late_at is not None and time.time() >= self.late_at:
+            print("  LATE APPROVAL after the cancel")
+            self.card, self.late_at = 2, None
         if self.vend_at is not None and not self.a.decline:
             dt = time.time() - self.vend_at
             if dt >= self.a.approve_after:
                 self.card = 2
-            elif dt >= self.a.approve_after / 2:
+            elif dt >= self.a.approve_after / 2 and self.card == 0:
                 self.card = 1
 
     def status(self):
@@ -65,13 +81,16 @@ class BoxState:
                     self.card, self.vend_at = 0, None
                 elif addr == 0x0005:
                     print("  VEND", "SUCCESS (money kept)" if v else "FAILURE (reader refunds)")
+                    if not v and self.a.late_approve and self.vend_at is not None and self.card != 2:
+                        self.late_at = time.time() + 1.0
                     self.card, self.vend_at = 0, None
                 return f[:8]
             if fn == 0x10:
                 slot = (f[7] << 8) | f[8]
                 price = (f[9] << 8) | f[10]
                 print(f"  VEND REQUEST item {slot} price {price / 100:.2f}" + ("  (will not approve)" if self.a.decline else ""))
-                self.card, self.vend_at = 0, time.time()
+                # L1/L2: the card was presented first and stays presented while the reader authorises
+                self.card, self.vend_at = (1 if self.a.level < 3 and self.card == 1 else 0), time.time()
                 body = bytes([1, 0x10, 0, 3, 0, 2])
                 return body + crc16(body)
         body = bytes([1, fn | 0x80, 1])
@@ -115,6 +134,7 @@ def main():
     ap.add_argument("--decline", action="store_true")
     ap.add_argument("--level", type=int, default=3, choices=[1, 2, 3])
     ap.add_argument("--reader-fault", action="store_true")
+    ap.add_argument("--late-approve", action="store_true")
     a = ap.parse_args()
     st = BoxState(a)
     srv = socket.socket()

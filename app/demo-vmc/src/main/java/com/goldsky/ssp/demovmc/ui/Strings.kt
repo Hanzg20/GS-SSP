@@ -11,6 +11,7 @@ class S(private val l: Lang) {
     val soldOut get() = t("SOLD OUT", "ÉPUISÉ", "售罄")
     val pickHint get() = t("Pick an item, then pay on the card reader", "Choisissez un article, puis payez au terminal", "选好商品，在刷卡机上付款")
     val readerReady get() = t("Card reader ready", "Terminal prêt", "刷卡机就绪")
+    val readerFault get() = t("Card reader fault", "Terminal en panne", "刷卡机故障")
     val readerStarting get() = t("Card reader starting", "Démarrage du terminal", "刷卡机启动中")
     val readerOffline get() = t("Card payment offline", "Paiement par carte hors ligne", "刷卡暂不可用")
     val testPrice get() = t("DEMO · every sale charges $0.10", "DÉMO · chaque achat coûte 0,10 $", "演示 · 每笔只扣 $0.10")

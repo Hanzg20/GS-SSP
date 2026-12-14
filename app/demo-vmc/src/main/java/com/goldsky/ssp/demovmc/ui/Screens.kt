@@ -232,6 +232,7 @@ private fun ReaderChip(vm: VendMachine, s: S) {
     val c = vm.conn
     val (color, text) = when {
         c.canSell -> Okay to s.readerReady
+        c.link == Link.READY && c.status?.readerFault == true -> Bad to s.readerFault
         c.link == Link.READY || c.link == Link.NO_ANSWER -> Warn to s.readerStarting
         else -> Bad to s.readerOffline
     }

@@ -33,3 +33,4 @@ temp_*/
 .vite/
 __pycache__/
 tools/scan-e2e/*.bin
+tools/mdb232-vmc/tap
