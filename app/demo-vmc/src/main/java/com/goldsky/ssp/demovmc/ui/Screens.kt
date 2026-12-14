@@ -460,11 +460,12 @@ private fun PayingPanel(vm: VendMachine, s: S, f: Flow.Paying) {
             }
             Text(headline, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // While cancelling, no "tap your card" hint: a card now would only be refused.
+            if (f.phase != PayPhase.CANCELLING) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.tapInsertSwipe, color = Muted, fontSize = 20.sp)
                 Spacer(Modifier.width(12.dp))
                 ReaderArrow(vm.settings.readerSide, 44.dp, Gold, bounce)
-            }
+            } else Spacer(Modifier.height(44.dp))
             Spacer(Modifier.height(24.dp))
             if (f.phase != PayPhase.CANCELLING) GhostButton(s.cancel, Modifier.width(260.dp)) { vm.cancel() }
         }
