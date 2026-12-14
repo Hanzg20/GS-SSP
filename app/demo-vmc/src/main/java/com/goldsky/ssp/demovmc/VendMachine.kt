@@ -72,6 +72,9 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
     private var box: Box? = null
     private var configured = false
     private var fails = 0
+    private var onUsb = false
+    private var permissionPending = false   // asked once; wait for the answer or a replug, never re-ask every loop
+    private var loops = 0
     private var selling = false
     private var cancelRequested = false
     private var retryNow = false
@@ -109,6 +112,12 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
                 if (box == null) waitOrRetry(2000)
                 continue
             }
+            // A USB adapter plugged in while we talk over the network wins: plug in and go.
+            if (!selling && !onUsb && ++loops % 4 == 0 && io { UsbTransport.present(getApplication()) }) {
+                note("USB adapter plugged in, switching from the network to USB")
+                io { b.close() }; box = null; configured = false
+                continue
+            }
             if (!selling) {
                 try {
                     if (!configured) configure(b)
@@ -120,7 +129,7 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
                     }
                 } catch (e: IOException) {
                     fails++
-                    if (fails >= 10 && settings.boxAddress.isNotBlank()) {
+                    if (fails >= 10) {
                         io { b.close() }; box = null; configured = false
                     }
                     if (fails == 3) {
@@ -144,10 +153,13 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
     private suspend fun openAdapter() {
         val baud = settings.baud
         val address = settings.boxAddress.trim()
-        if (address.isNotEmpty()) {
+        // USB first when an adapter is plugged in; the network address is the fallback.
+        val usbHere = io { UsbTransport.present(getApplication()) }
+        if (!usbHere && address.isNotEmpty()) {
             val t = runCatching { io { TcpTransport.open(address) } }
             t.onSuccess {
                 box = Box(it) { line -> note(line) }
+                onUsb = false
                 configured = false
                 fails = 0
                 note("box over TCP $address")
@@ -158,16 +170,22 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
             }
             return
         }
+        if (!usbHere) {
+            if (conn.link != Link.NO_ADAPTER || conn.detail != null) conn = Conn(link = Link.NO_ADAPTER)
+            return
+        }
+        if (permissionPending) return
         when (val r = io { UsbTransport.open(getApplication(), baud) }) {
             is UsbTransport.Open.Ok -> {
                 box = Box(r.transport) { note(it) }
+                onUsb = true
                 configured = false
                 fails = 0
                 note("adapter ${r.name} open at ${settings.baud}")
                 conn = Conn(link = Link.NO_ANSWER, adapter = r.name)
             }
             UsbTransport.Open.NoAdapter -> if (conn.link != Link.NO_ADAPTER) conn = Conn(link = Link.NO_ADAPTER)
-            UsbTransport.Open.AskedPermission -> conn = Conn(link = Link.WAIT_PERMISSION)
+            UsbTransport.Open.AskedPermission -> { permissionPending = true; note("asked for USB permission"); conn = Conn(link = Link.WAIT_PERMISSION) }
             is UsbTransport.Open.Failed -> conn = Conn(link = Link.NO_ADAPTER, detail = r.why)
         }
     }
@@ -181,11 +199,14 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
         conn = conn.copy(link = Link.READY, level = level, resolution = res)
     }
 
-    fun usbAttached() { retryNow = true }
-    fun usbPermissionAnswered() { retryNow = true }
+    fun usbAttached() { permissionPending = false; loops = 3; retryNow = true }
+    fun usbPermissionAnswered() { permissionPending = false; retryNow = true }
 
     fun usbDetached() {
+        permissionPending = false
+        if (!onUsb) return   // some other USB device; the network link stays
         viewModelScope.launch {
+            onUsb = false
             box?.let { b -> io { b.close() } }
             box = null
             configured = false

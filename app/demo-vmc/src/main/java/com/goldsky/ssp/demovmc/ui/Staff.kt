@@ -80,7 +80,7 @@ fun StaffPanel(vm: VendMachine, close: () -> Unit) {
                     }
                     var addr by remember { mutableStateOf(vm.settings.boxAddress) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Field("盒子网络地址（空 = USB 线；模拟器用 10.0.2.2:9200）", addr) { addr = it } }
+                        Box(Modifier.weight(1f)) { Field("盒子网络地址（插着 USB 转串口线时优先走 USB，拔掉才用这个地址；模拟器用 10.0.2.2:9200）", addr) { addr = it } }
                         Spacer(Modifier.width(10.dp))
                         SmallButton("应用", Color.White.copy(alpha = 0.12f), Color.White) { vm.updateSettings(vm.settings.copy(boxAddress = addr.trim())) }
                     }

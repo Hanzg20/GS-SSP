@@ -35,6 +35,12 @@ class UsbTransport private constructor(private val port: UsbSerialPort) : BoxTra
     companion object {
         const val ACTION_PERMISSION = "com.goldsky.ssp.demovmc.USB_PERMISSION"
 
+        /** A USB serial adapter (CH340, FTDI, CP210x, PL2303...) is plugged in. */
+        fun present(context: Context): Boolean {
+            val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
+            return UsbSerialProber.getDefaultProber().findAllDrivers(usb).isNotEmpty()
+        }
+
         fun open(context: Context, baud: Int): Open {
             val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
             val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usb).firstOrNull() ?: return Open.NoAdapter
