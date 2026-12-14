@@ -7,6 +7,18 @@ export const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_KEY || 'sb_publishable
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY)
 
 /**
+ * The table's Realtime topic: 'scan:' + the first 32 hex of SHA-256(QR token), as dine.scan_topic builds it.
+ * null where the browser can't hash (no crypto.subtle outside https) -- the page then just polls.
+ */
+export async function scanTopic(token) {
+  try {
+    if (!token || !globalThis.crypto?.subtle) return null
+    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
+    return 'scan:' + Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32)
+  } catch { return null }
+}
+
+/**
  * POST to one of our Edge Functions; never throws ({error: 'offline'} when the network is down).
  * A non-2xx answer becomes {error}; [raw] hands back the function's own body whatever the status
  * (scan-pay answers its refusals that way).

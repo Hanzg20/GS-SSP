@@ -4,7 +4,7 @@ import VoiceOrder from './VoiceOrder.jsx'
 import { PartyPicker, TablePicks, EnoughCheck } from './Plan.jsx'
 import Bill from './Bill.jsx'
 import { T, LANG, LANGS, pickLang, dishName } from './i18n.js'
-import { supabase, askGuide, callFunction, money, store, newRef } from './lib.js'
+import { supabase, askGuide, callFunction, money, store, newRef, scanTopic } from './lib.js'
 import { Beaver, DishImg, Sheet, DishSheet, AvoidSheet, BeaverScreen, Signature, CategorySheet,
   useMenuSections, useCategoryTabs, MenuFilters, DishRow, MenuSections } from './shared.jsx'
 
@@ -330,15 +330,53 @@ export default function TableApp({ token }) {
     return !e ? data : undefined
   }, [token])
 
-  // The table's cart and orders, kept fresh: everyone at the table changes them.
+  const readCall = useCallback(async () => {
+    const { data, error: e } = await supabase.rpc('scan_call_state', { p_token: token })
+    if (!e) setCall(data || null)
+  }, [token])
+
+  // The table's cart, orders and server call, kept fresh: everyone at the table (and the staff) changes them.
+  // The database pings the table's Realtime topic on every change (docs/migrations/2026-12-13_scan_realtime_ping.sql);
+  // a ping is only "read again", never data. Polling stays as the fallback: 30 s while the topic is live, 4 s when not.
+  const [live, setLive] = useState(false)
+  const callPending = useRef(false)
+  useEffect(() => { callPending.current = call?.status === 'OPEN' }, [call?.status])
   useEffect(() => {
     if (state !== 'ready' || !joined) return
     let stop = false
-    const tick = async () => { if (!stop && document.visibilityState === 'visible') { await Promise.all([readCart(), readTable()]) } }
-    tick()
-    const id = setInterval(tick, 4000)
-    return () => { stop = true; clearInterval(id) }
-  }, [state, joined, readCart, readTable])
+    // withCall: a ping may be about the server call too (staff tapped "On my way"), so it reads all three.
+    const tick = async (withCall) => {
+      if (stop || document.visibilityState !== 'visible') return
+      await Promise.all([readCart(), readTable(), withCall || callPending.current ? readCall() : null])
+    }
+    tick(false)
+    let soon = null
+    // A change is often several rows (a cart line and the table's cart rev): one read for them all.
+    const ping = () => { clearTimeout(soon); soon = setTimeout(() => tick(true), 300) }
+    let channel = null
+    scanTopic(token).then((topic) => {
+      if (stop || !topic) return
+      channel = supabase.channel(topic)
+        .on('broadcast', { event: 'changed' }, ping)
+        .subscribe((s) => { if (!stop) { setLive(s === 'SUBSCRIBED'); if (s === 'SUBSCRIBED') ping() } })
+    })
+    // Back from the background: catch up at once.
+    const shown = () => { if (document.visibilityState === 'visible') ping() }
+    document.addEventListener('visibilitychange', shown)
+    return () => {
+      stop = true; clearTimeout(soon); setLive(false)
+      document.removeEventListener('visibilitychange', shown)
+      if (channel) supabase.removeChannel(channel)
+    }
+  }, [state, joined, token, readCart, readTable, readCall])
+  useEffect(() => {
+    if (state !== 'ready' || !joined) return
+    const id = setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      readCart(); readTable(); if (callPending.current) readCall()
+    }, live ? 30000 : 4000)
+    return () => clearInterval(id)
+  }, [state, joined, live, readCart, readTable, readCall])
 
   // First look after joining: a table that already ordered opens on its order (like a waiter's pad), else the menu.
   useEffect(() => {
@@ -346,17 +384,14 @@ export default function TableApp({ token }) {
     setView(((table.orders || []).length || (table.check?.lines || []).length) ? 'orders' : 'menu')
   }, [view, joined, state, table])
 
-  // The table's server call: read once, then followed while one is open.
-  const readCall = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc('scan_call_state', { p_token: token })
-    if (!e) setCall(data || null)
-  }, [token])
+  // The table's server call: read once, then followed while one is open (below: by the table's topic once joined).
   useEffect(() => { if (token && state === 'ready') readCall() }, [token, state, readCall])
+  // Before joining (door screen) the call is still followed by polling; after, the table's topic carries it.
   useEffect(() => {
-    if (call?.status !== 'OPEN') return
+    if (call?.status !== 'OPEN' || joined) return
     const id = setInterval(readCall, 4000)
     return () => clearInterval(id)
-  }, [call?.status, readCall])
+  }, [call?.status, joined, readCall])
 
   const callWaiter = async (reason) => {
     setCallBusy(true); setCallError(null)
