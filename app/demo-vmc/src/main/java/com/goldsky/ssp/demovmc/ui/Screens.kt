@@ -656,11 +656,12 @@ private fun FailedPanel(vm: VendMachine, s: S, f: Flow.Failed) {
         val why = when (f.reason) {
             FailReason.TIMEOUT -> s.noCard
             FailReason.CANCELLED -> s.cancelled
+            FailReason.DECLINED -> s.declined
             FailReason.OFFLINE -> s.offline
             FailReason.PRICE -> s.badPrice
         }
         Text(why, color = Muted, fontSize = 22.sp, textAlign = TextAlign.Center)
-        if (f.reason == FailReason.TIMEOUT || f.reason == FailReason.CANCELLED || f.reason == FailReason.PRICE) {
+        if (f.reason == FailReason.TIMEOUT || f.reason == FailReason.CANCELLED || f.reason == FailReason.DECLINED || f.reason == FailReason.PRICE) {
             Spacer(Modifier.height(6.dp))
             Text(s.notCharged, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }

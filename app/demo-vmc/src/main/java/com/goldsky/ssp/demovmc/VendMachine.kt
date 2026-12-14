@@ -42,7 +42,7 @@ data class Conn(
 }
 
 enum class PayPhase { STARTING, TAP_FIRST, TAP, CANCELLING }
-enum class FailReason { TIMEOUT, CANCELLED, OFFLINE, PRICE }
+enum class FailReason { TIMEOUT, CANCELLED, DECLINED, OFFLINE, PRICE }
 
 sealed interface Flow {
     object Browse : Flow
@@ -273,10 +273,21 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
 
             note("VEND REQUEST ${p.code} (item ${p.slot}) ${money(charge)}")
             io { b.vendRequest(p.slot, units) }
+            // The box has no "declined" state: a card read (1) that falls back to idle (0) and stays
+            // there 2 s means the reader turned the card down or the customer cancelled on it. Ending
+            // early is safe: abort() sends VEND FAILURE and refuses a late approval again.
+            var cardSeen = readerLevel in 1..2
+            var idleSince = 0L
             while (true) {
                 flow = Flow.Paying(p, charge, PayPhase.TAP, left())
                 st = io { b.status() }
                 if (st.card == Mdb232.CARD_APPROVED) break
+                if (st.card == Mdb232.CARD_PRESENTED) { cardSeen = true; idleSince = 0L }
+                if (cardSeen && st.card == 0) {
+                    val now = SystemClock.uptimeMillis()
+                    if (idleSince == 0L) idleSince = now
+                    else if (now - idleSince >= DECLINE_SETTLE_MS) { note("card read, then idle again: declined or cancelled on the reader"); return abort(b, p, FailReason.DECLINED) }
+                }
                 if (cancelRequested) return abort(b, p, FailReason.CANCELLED)
                 if (left() == 0) return abort(b, p, FailReason.TIMEOUT)
                 delay(250)
@@ -364,6 +375,7 @@ class VendMachine(app: Application) : AndroidViewModel(app) {
     companion object {
         const val SALE_TIMEOUT_S = 60
         const val VEND_ANIMATION_MS = 4200L
+        const val DECLINE_SETTLE_MS = 2000L
         const val DONE_SCREEN_MS = 7000L
         const val FAILED_SCREEN_MS = 6000L
     }

@@ -5,7 +5,8 @@ so the demo vending app (app/demo-vmc) can be built and shown on an emulator wit
 No money anywhere: the "approval" here is this script's, not a bank's.
 
   python mdb232_box_sim.py                 # listen on 9200; a vend request is approved after 3 s
-  python mdb232_box_sim.py --decline       # never approve (customer walks away -> app times out)
+  python mdb232_box_sim.py --decline       # a card is read, then turned down (1 -> back to 0)
+  python mdb232_box_sim.py --walk-away     # nobody ever taps (the app times out)
   python mdb232_box_sim.py --approve-after 6 --level 2 --reader-fault
   python mdb232_box_sim.py --level 1       # L1/L2 reader: the customer taps BEFORE the price is sent --
                                            # create a file named "tap" next to this script to tap a card
@@ -49,9 +50,13 @@ class BoxState:
         if self.late_at is not None and time.time() >= self.late_at:
             print("  LATE APPROVAL after the cancel")
             self.card, self.late_at = 2, None
-        if self.vend_at is not None and not self.a.decline:
+        if self.vend_at is not None and not self.a.walk_away:
             dt = time.time() - self.vend_at
-            if dt >= self.a.approve_after:
+            if dt >= self.a.approve_after and self.a.decline:
+                if self.card != 0:
+                    print("  card DECLINED (back to idle)")
+                self.card = 0
+            elif dt >= self.a.approve_after:
                 self.card = 2
             elif dt >= self.a.approve_after / 2 and self.card == 0:
                 self.card = 1
@@ -88,7 +93,7 @@ class BoxState:
             if fn == 0x10:
                 slot = (f[7] << 8) | f[8]
                 price = (f[9] << 8) | f[10]
-                print(f"  VEND REQUEST item {slot} price {price / 100:.2f}" + ("  (will not approve)" if self.a.decline else ""))
+                print(f"  VEND REQUEST item {slot} price {price / 100:.2f}" + ("  (will decline)" if self.a.decline else "  (nobody taps)" if self.a.walk_away else ""))
                 # L1/L2: the card was presented first and stays presented while the reader authorises
                 self.card, self.vend_at = (1 if self.a.level < 3 and self.card == 1 else 0), time.time()
                 body = bytes([1, 0x10, 0, 3, 0, 2])
@@ -132,6 +137,7 @@ def main():
     ap.add_argument("--port", type=int, default=9200)
     ap.add_argument("--approve-after", type=float, default=3.0)
     ap.add_argument("--decline", action="store_true")
+    ap.add_argument("--walk-away", action="store_true")
     ap.add_argument("--level", type=int, default=3, choices=[1, 2, 3])
     ap.add_argument("--reader-fault", action="store_true")
     ap.add_argument("--late-approve", action="store_true")

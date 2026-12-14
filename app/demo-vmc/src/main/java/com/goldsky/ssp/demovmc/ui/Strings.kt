@@ -33,6 +33,7 @@ class S(private val l: Lang) {
     val reportedFailed get() = t("Demo: vend reported as failed, the reader refunds the card", "Démo : distribution signalée en échec, le terminal rembourse", "演示：已上报出货失败，刷卡机会退款")
     val notCompleted get() = t("Payment not completed", "Paiement non effectué", "支付未完成")
     val noCard get() = t("No card was presented in time.", "Aucune carte présentée à temps.", "没有在规定时间内刷卡。")
+    val declined get() = t("The card was not accepted, or the payment was cancelled on the reader.", "La carte n'a pas été acceptée ou le paiement a été annulé sur le terminal.", "卡没有通过，或已在刷卡机上取消。")
     val cancelled get() = t("The purchase was cancelled.", "L'achat a été annulé.", "已取消购买。")
     val offline get() = t("The card reader is not available. No item was vended.", "Le terminal n'est pas disponible. Aucun article distribué.", "刷卡机不可用，没有出货。")
     val badPrice get() = t("This price can't be sent to the card reader.", "Ce prix ne peut pas être envoyé au terminal.", "这个价格无法发送给刷卡机。")
