@@ -105,7 +105,7 @@ fun VendingMainContainer(viewModel: VendingViewModel, version: String = "", onVi
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Crossfade(targetState = state, label = "screen") { st ->
                     when (st) {
-                        VendingState.Idle -> IdleScreen(s, flow, pay, viewModel::startSession, viewModel::startVipScan)
+                        VendingState.Idle -> IdleScreen(s, flow, pay, vipBonus != null, viewModel::startSession, viewModel::startVipScan)
                         is VendingState.Authorizing -> AuthorizingScreen(s, st.amountCents?.let(money))
                         is VendingState.Scanning -> ScanningScreen(s, st.amountCents?.let(money), viewModel::cancel)
                         is VendingState.SessionOpen -> SessionScreen(s, money(st.limitCents), st.vipBalanceCents?.let(money), st.deadline, viewModel::cancel)
@@ -140,7 +140,8 @@ private fun VipBanner(text: String, onClick: () -> Unit) {
             .background(kioskTile(best = true)).border(1.5.dp, KioskAmber, shape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = KioskAmber, fontSize = d.body, fontWeight = FontWeight.Bold, letterSpacing = Spaced, maxLines = 1)
+        Text(text, color = KioskAmber, fontSize = d.body * 0.85f, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(horizontal = 8.dp))
     }
 }
 
@@ -198,15 +199,18 @@ private fun Line(text: String, color: Color = TextSecondary) {
 }
 
 @Composable
-private fun BigButton(text: String, onClick: () -> Unit) {
+private fun BigButton(text: String, onClick: () -> Unit, half: Boolean = false) {
     val d = LocalDims.current
     Button(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(d.button),
         shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp),
         colors = ButtonDefaults.buttonColors(containerColor = KioskAmber, contentColor = KioskBg)
     ) {
-        Text(text, fontSize = d.buttonText, fontWeight = FontWeight.Bold, letterSpacing = Spaced)
+        // Half a row (beside SCAN VIP): smaller and unspaced, so DÉBUTER / START stay on one line.
+        Text(text, fontSize = if (half) d.body else d.buttonText, fontWeight = FontWeight.Bold,
+            letterSpacing = if (half) 0.em else Spaced, maxLines = 1, softWrap = false)
     }
 }
 
@@ -222,13 +226,13 @@ private fun PayButtons(s: VendStrings, cardText: String, pay: Pay, onCard: () ->
     val d = LocalDims.current
     when {
         pay.card && pay.vip -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) { BigButton(cardText, onCard) }
+            Box(Modifier.weight(1f)) { BigButton(cardText, onCard, half = true) }
             val shape = RoundedCornerShape(16.dp)
             Box(
                 Modifier.weight(1f).height(d.button).clip(shape).background(kioskTile(best = true))
                     .border(2.dp, KioskAmber, shape).clickable(onClick = onVip),
                 contentAlignment = Alignment.Center,
-            ) { Text(s.scanVip, color = KioskAmber, fontSize = d.buttonText, fontWeight = FontWeight.Bold, letterSpacing = Spaced, maxLines = 1) }
+            ) { Text(s.scanVip, color = KioskAmber, fontSize = d.body, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
         }
         pay.vip -> BigButton(s.scanVip, onVip)
         else -> BigButton(cardText, onCard)
@@ -250,8 +254,11 @@ private fun CancelButton(text: String, onClick: () -> Unit) {
 
 /** What the customer does first follows the terminal's purchase flow (technician panel). */
 @Composable
-private fun IdleScreen(s: VendStrings, flow: PurchaseFlow, pay: Pay, onStart: () -> Unit, onVip: () -> Unit) {
+private fun IdleScreen(s: VendStrings, flow: PurchaseFlow, pay: Pay, banner: Boolean, onStart: () -> Unit, onVip: () -> Unit) {
     val d = LocalDims.current
+    // "Or choose first" and the VIP banner below need the room: the picture gives it up; with both, the line goes.
+    val both = flow == PurchaseFlow.BOTH
+    val tight = both && banner
     Screen {
         if (flow == PurchaseFlow.ITEM_FIRST) {
             // No START: the price arrives from the machine (PriceScreen).
@@ -260,13 +267,15 @@ private fun IdleScreen(s: VendStrings, flow: PurchaseFlow, pay: Pay, onStart: ()
             Title(s.itemFirstTitle, KioskAmber)
         } else {
             // VIP only: the code to the scanner, not a card.
-            if (pay.card) CardTapAnim(d.mark) else QrScanAnim(d.mark)
-            Spacer(Modifier.height(d.gap))
-            Title(if (pay.card) s.startTitle else s.scanTitle, KioskAmber)
-            Spacer(Modifier.height(d.gap))
+            val mark = if (tight) d.mark * 0.55f else if (both || banner) d.mark * 0.7f else d.mark
+            val gap = if (both || banner) d.gap * 0.6f else d.gap
+            if (pay.card) CardTapAnim(mark) else QrScanAnim(mark)
+            Spacer(Modifier.height(gap))
+            Title(if (pay.card) s.startTitle else s.scanTitle, KioskAmber, if (both || banner) d.headline else d.title)
+            Spacer(Modifier.height(gap))
             PayButtons(s, s.startButton, pay, onStart, onVip)
-            if (flow == PurchaseFlow.BOTH) {
-                Spacer(Modifier.height(d.gap))
+            if (both && !tight) {
+                Spacer(Modifier.height(gap))
                 Line(s.orChooseFirst)
             }
         }
